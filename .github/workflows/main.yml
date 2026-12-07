@@ -33,7 +33,7 @@ jobs:
       - name: Đóng gói ứng dụng (PyInstaller)
         shell: pwsh
         run: |
-          python -m PyInstaller --noconfirm --clean --windowed --onedir --name MochiDesktop --icon assets/mochi.ico --add-data "assets;assets" --hidden-import psutil --exclude-module tkinter app.py
+          python -m PyInstaller --noconfirm --clean --windowed --onedir --name MochiDesktop --icon assets/cantaloupe.ico --add-data "assets;assets" --hidden-import psutil --exclude-module tkinter app.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (-not (Test-Path 'dist/MochiDesktop/MochiDesktop.exe')) { throw 'Không thấy dist/MochiDesktop/MochiDesktop.exe' }
 
