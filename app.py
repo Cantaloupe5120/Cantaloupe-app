@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QLabel, QPushButton, QFrame, QVBoxLayout, QHBoxLayout,
     QGridLayout, QProgressBar, QTextEdit, QLineEdit, QListWidget, QListWidgetItem, QCalendarWidget,
     QMessageBox, QInputDialog, QSizePolicy, QSystemTrayIcon, QMenu, QScrollArea, QCheckBox,
-    QGraphicsDropShadowEffect,
+    QGraphicsDropShadowEffect, QDialog,
 )
 
 try:
@@ -217,6 +217,7 @@ DEFAULT_DATA = {
     'widgets': {},
     'tray_hint': False,
     'daily_notes': {},
+    'daily_tasks': {},
 }
 
 
@@ -255,6 +256,8 @@ class Store(QObject):
             data['tray_hint'] = bool(raw.get('tray_hint'))
             if isinstance(raw.get('daily_notes'), dict):
                 data['daily_notes'] = {str(k): str(v) for k, v in raw['daily_notes'].items() if isinstance(v, str) and v.strip()}
+            if isinstance(raw.get('daily_tasks'), dict):
+                data['daily_tasks'] = {str(k): [{'text': str(t.get('text', '')), 'done': bool(t.get('done'))} for t in v if isinstance(t, dict)] for k, v in raw['daily_tasks'].items() if isinstance(v, list)}
             return data
         except Exception as e:
             log(f'Không đọc được data.json: {e}')
@@ -286,10 +289,23 @@ class Store(QObject):
         self.queue_save()
         self.noteChanged.emit(text, origin)
 
-    def set_tasks(self, tasks, origin=None):
-        self.data['tasks'] = tasks
+    def set_tasks(self, tasks, origin=None, date_key=None):
+        if date_key:
+            self.data.setdefault('daily_tasks', {})[date_key] = tasks
+        else:
+            self.data['tasks'] = tasks
         self.queue_save()
         self.tasksChanged.emit(origin)
+
+    def get_tasks(self, date_key=None):
+        if date_key:
+            if date_key in self.data.get('daily_tasks', {}):
+                return copy.deepcopy(self.data['daily_tasks'][date_key])
+            # Giữ danh sách cũ làm dữ liệu khởi đầu cho hôm nay khi nâng cấp phiên bản.
+            if date_key == datetime.now().strftime('%Y-%m-%d'):
+                return copy.deepcopy(self.data.get('tasks', []))
+            return []
+        return copy.deepcopy(self.data.get('tasks', []))
 
     def set_daily_note(self, date_key, text):
         text = text.strip()
@@ -530,9 +546,10 @@ class NotePanel(QWidget):
 
 
 class TasksPanel(QWidget):
-    def __init__(self, store, list_height=None):
+    def __init__(self, store, list_height=None, date_key=None):
         super().__init__()
         self.store = store
+        self.date_key = date_key
         self._busy = False
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -578,7 +595,7 @@ class TasksPanel(QWidget):
     def _populate(self):
         self._busy = True
         self.list.clear()
-        for t in self.store.data['tasks']:
+        for t in self.store.get_tasks(self.date_key):
             self.list.addItem(self._make_item(t['text'], t['done']))
         self._busy = False
         self._update_progress()
@@ -588,7 +605,7 @@ class TasksPanel(QWidget):
                 for i in range(self.list.count())]
 
     def _commit(self):
-        self.store.set_tasks(self._collect(), self)
+        self.store.set_tasks(self._collect(), self, self.date_key)
         self._update_progress()
 
     def _item_changed(self, item):
@@ -623,6 +640,10 @@ class TasksPanel(QWidget):
             self.list.takeItem(r)
         self._busy = False
         self._commit()
+
+    def set_date(self, date):
+        self.date_key = date.toString('yyyy-MM-dd') if isinstance(date, QDate) else str(date)
+        self._populate()
 
     def _update_progress(self):
         total = self.list.count()
@@ -824,7 +845,6 @@ def make_calendar(store=None, parent=None):
     cal.setSelectedDate(QDate.currentDate())
     if store is not None:
         _refresh_note_marks(cal, store)
-        cal.clicked.connect(lambda date: _edit_calendar_note(parent, cal, store, date))
         cal.currentPageChanged.connect(lambda *_: _refresh_note_marks(cal, store))
     return cal
 
@@ -879,8 +899,11 @@ class CantaloupeWindow(QMainWindow):
         edition.setObjectName('eyebrow')
         top.addWidget(edition)
         top.addStretch()
-        self.today_label = QLabel()
+        self.today_label = QPushButton()
         self.today_label.setObjectName('topDate')
+        self.today_label.setCursor(Qt.PointingHandCursor)
+        self.today_label.setToolTip('Bấm để mở lịch và chọn ngày làm việc')
+        self.today_label.clicked.connect(self.open_calendar)
         top.addWidget(self.today_label)
         self.widgets_button = QPushButton('◈  Widget Desktop')
         self.widgets_button.setObjectName('softButton')
@@ -968,6 +991,8 @@ class CantaloupeWindow(QMainWindow):
 
         cal_card = Card('LỊCH CỦA MÌNH', 'CHỌN NGÀY BẤT KỲ')
         self.calendar = make_calendar(self.ctl.store, self)
+        self.calendar.clicked.connect(self.select_calendar_date)
+        self.calendar.activated.connect(lambda date: _edit_calendar_note(self, self.calendar, store, date))
         cal_card.body.addWidget(self.calendar)
         grid.addWidget(cal_card, 0, 2, 2, 1)
 
@@ -977,7 +1002,7 @@ class CantaloupeWindow(QMainWindow):
         grid.addWidget(note_card, 1, 0)
 
         task_card = Card('VIỆC HÔM NAY', 'TỪNG BƯỚC MỘT')
-        self.tasks_panel = TasksPanel(store)
+        self.tasks_panel = TasksPanel(store, date_key=QDate.currentDate().toString('yyyy-MM-dd'))
         task_card.body.addWidget(self.tasks_panel, 1)
         grid.addWidget(task_card, 1, 1)
 
@@ -1015,10 +1040,33 @@ class CantaloupeWindow(QMainWindow):
         now = datetime.now()
         self.clock_label.setText(now.strftime('%H:%M:%S'))
         self.date_label.setText('Dương lịch: ' + vi_date(now) + '\nÂm lịch: ' + lunar_date(now.date()))
-        self.today_label.setText(now.strftime('%d.%m.%Y'))
+        self.today_label.setText(now.strftime('%d.%m.%Y') + '  ▾')
+
+    def select_calendar_date(self, date):
+        self.calendar.setSelectedDate(date)
+        self.tasks_panel.set_date(date)
+        self.today_label.setText(date.toString('dd.MM.yyyy') + '  ▾')
+
+    def open_calendar(self):
+        dialog = QDialog(self)
+        dialog.setWindowTitle('Chọn ngày làm việc')
+        dialog.setMinimumSize(330, 300)
+        layout = QVBoxLayout(dialog)
+        cal = make_calendar(self.ctl.store, dialog)
+        cal.setSelectedDate(self.calendar.selectedDate())
+        layout.addWidget(cal)
+        today = QPushButton('↩  Quay về hôm nay')
+        today.clicked.connect(lambda: (self.select_calendar_date(QDate.currentDate()), dialog.accept()))
+        layout.addWidget(today)
+        cal.clicked.connect(lambda date: (self.select_calendar_date(date), dialog.accept()))
+        cal.activated.connect(lambda date: _edit_calendar_note(self, cal, self.ctl.store, date))
+        dialog.exec()
 
     def new_day(self):
-        self.calendar.setSelectedDate(QDate.currentDate())
+        today = QDate.currentDate()
+        self.calendar.setSelectedDate(today)
+        self.tasks_panel.set_date(today)
+        self.today_label.setText(today.toString('dd.MM.yyyy') + '  ▾')
 
     def on_weather(self, info):
         self.weather_temp.setText(info['temp'])
@@ -1291,7 +1339,8 @@ QWidget#root { background: qlineargradient(x1:0,y1:0,x2:1,y2:1, stop:0 #eff7e8, 
 QFrame#card { background: rgba(255,255,248,238); border: 1px solid #d5e6c7; border-radius: 22px; }
 QLabel#brand { color: #315b35; font-size: 25px; font-weight: 800; letter-spacing: 2px; }
 QLabel#eyebrow { color: #8ba77d; font-size: 10px; font-weight: 700; letter-spacing: 2px; padding-top: 8px; }
-QLabel#topDate { background: #dcebcf; color: #476b42; border-radius: 12px; padding: 9px 15px; font-weight: 700; }
+QPushButton#topDate { background: #dcebcf; color: #476b42; border-radius: 12px; padding: 9px 15px; font-weight: 700; }
+QPushButton#topDate:hover { background: #cfe3bd; }
 QLabel#cardTitle { color: #476d40; font-size: 13px; font-weight: 800; letter-spacing: 1px; }
 QLabel#muted { color: #8b9d7e; font-size: 11px; }
 QLabel#clock { color: #315d35; font-size: 66px; font-weight: 800; letter-spacing: 1px; }
