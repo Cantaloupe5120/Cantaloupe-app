@@ -176,9 +176,10 @@ def autostart_enabled():
         return False
     try:
         import winreg
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
-            winreg.QueryValueEx(k, RUN_NAME)
-        return True
+        # Read explicitly from the current user's Run key.
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_QUERY_VALUE) as k:
+            value, value_type = winreg.QueryValueEx(k, RUN_NAME)
+        return value_type == winreg.REG_SZ and bool(value)
     except OSError:
         return False
 
@@ -188,18 +189,30 @@ def write_autostart(enabled):
         return False
     try:
         import winreg
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
+        # CreateKeyEx also handles a missing Run key and requests the exact
+        # access needed. OpenKey(..., KEY_SET_VALUE) alone fails if the key
+        # has not yet been created on a fresh Windows profile.
+        access = winreg.KEY_SET_VALUE | winreg.KEY_QUERY_VALUE
+        with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, access) as k:
             if enabled:
                 cmd = autostart_command()
                 if not cmd:
                     return False
                 winreg.SetValueEx(k, RUN_NAME, 0, winreg.REG_SZ, cmd)
-            else:
-                try:
-                    winreg.DeleteValue(k, RUN_NAME)
-                except FileNotFoundError:
-                    pass
-        return True
+                value, value_type = winreg.QueryValueEx(k, RUN_NAME)
+                return value_type == winreg.REG_SZ and value == cmd
+            try:
+                winreg.DeleteValue(k, RUN_NAME)
+            except FileNotFoundError:
+                pass
+            except OSError as e:
+                if getattr(e, 'winerror', None) != 2:
+                    raise
+            try:
+                winreg.QueryValueEx(k, RUN_NAME)
+                return False
+            except FileNotFoundError:
+                return True
     except OSError as e:
         log(f'autostart error: {e}')
         return False
