@@ -477,8 +477,8 @@ class Card(QFrame):
         super().__init__()
         self.setObjectName('card')
         self.body = QVBoxLayout(self)
-        self.body.setContentsMargins(14, 10, 14, 12)
-        self.body.setSpacing(6)
+        self.body.setContentsMargins(11, 8, 11, 9)
+        self.body.setSpacing(4)
         head = QHBoxLayout()
         self.title_label = QLabel(title)
         self.title_label.setObjectName('cardTitle')
@@ -914,9 +914,9 @@ class CantaloupeWindow(QMainWindow):
         scroll.setWidget(root)
         self.setCentralWidget(scroll)
         outer = QVBoxLayout(root)
-        outer.setContentsMargins(14 if compact else 18, 9 if compact else 13,
-                                 14 if compact else 18, 9 if compact else 13)
-        outer.setSpacing(8 if compact else 11)
+        outer.setContentsMargins(9 if compact else 16, 6 if compact else 12,
+                                 9 if compact else 16, 6 if compact else 12)
+        outer.setSpacing(5 if compact else 10)
 
         top = QHBoxLayout()
         brand = QLabel('🍈  CANTALOUPE')
@@ -930,7 +930,7 @@ class CantaloupeWindow(QMainWindow):
         self.today_label.setObjectName('topDate')
         self.today_label.setCursor(Qt.PointingHandCursor)
         self.today_label.setToolTip('Bấm để mở lịch và chọn ngày làm việc')
-        self.today_label.clicked.connect(self.open_calendar)
+        self.today_label.clicked.connect(self.go_to_today)
         top.addWidget(self.today_label)
         self.widgets_button = QPushButton('◈  Widget Desktop')
         self.widgets_button.setObjectName('softButton')
@@ -945,13 +945,14 @@ class CantaloupeWindow(QMainWindow):
 
         hero = QHBoxLayout()
         hero.setSpacing(10 if compact else 14)
-        hero_height = max(145, min(190, int(scr.height() * 0.22)))
+        hero_height = (max(112, min(142, int(scr.height() * 0.18))) if compact
+                       else max(150, min(190, int(scr.height() * 0.22))) )
         clock = Card('MỘT NGÀY THẬT DỊU DÀNG', 'YOUR LITTLE HAPPY PLACE')
         clock.setFixedHeight(hero_height)
         self.clock_label = QLabel('--:--:--')
         self.clock_label.setObjectName('clock')
         clock_font = self.clock_label.font()
-        clock_font.setPointSize(max(40, min(58, int(scr.height() * 0.075))))
+        clock_font.setPointSize(max(34, min(52, int(scr.height() * (0.064 if compact else 0.075)))))
         self.clock_label.setFont(clock_font)
         self.date_label = QLabel('')
         self.date_label.setObjectName('heroDate')
@@ -971,7 +972,7 @@ class CantaloupeWindow(QMainWindow):
         self.bubble.setAlignment(Qt.AlignVCenter | Qt.AlignLeft)
         self.cat = ClickLabel()
         self.cat.setCursor(Qt.PointingHandCursor)
-        cat_size = max(112, min(145, int(hero_height * 0.72)))
+        cat_size = max(82, min(124, int(hero_height * (0.66 if compact else 0.72))))
         if not ctl.cat.isNull():
             self.cat.setPixmap(ctl.cat.scaled(cat_size, cat_size, Qt.KeepAspectRatio, Qt.SmoothTransformation))
         self.cat.setFixedSize(cat_size, cat_size)
@@ -984,7 +985,7 @@ class CantaloupeWindow(QMainWindow):
 
         grid = QGridLayout()
         grid.setHorizontalSpacing(10 if compact else 14)
-        grid.setVerticalSpacing(9 if compact else 12)
+        grid.setVerticalSpacing(6 if compact else 12)
         outer.addLayout(grid, 1)
 
         self.weather_card = Card('THỜI TIẾT', store.data['city'].upper())
@@ -1019,7 +1020,7 @@ class CantaloupeWindow(QMainWindow):
         for w in (self.cpu_row, self.ram_row, self.disk_row, self.disk_extra):
             self.system_card.body.addWidget(w)
         self.system_card.body.addStretch()
-        grid.addWidget(self.system_card, 0, 1)
+        grid.addWidget(self.system_card, 1, 1)
 
         cal_card = Card('LỊCH CỦA MÌNH', 'CHỌN NGÀY BẤT KỲ')
         self.calendar = make_calendar(self.ctl.store, self)
@@ -1031,14 +1032,14 @@ class CantaloupeWindow(QMainWindow):
         grid.addWidget(cal_card, 0, 2, 2, 1)
 
         note_card = Card('GHI CHÚ NHANH', 'TỰ ĐỘNG LƯU')
-        self.note_panel = NotePanel(store, min_height=max(72, min(112, int(scr.height() * 0.14))))
+        self.note_panel = NotePanel(store, min_height=(max(54, min(78, int(scr.height() * 0.10))) if compact else max(82, min(112, int(scr.height() * 0.14)))))
         note_card.body.addWidget(self.note_panel, 1)
         grid.addWidget(note_card, 1, 0)
 
         task_card = Card('VIỆC HÔM NAY', 'TỪNG BƯỚC MỘT')
         self.tasks_panel = TasksPanel(store, date_key=QDate.currentDate().toString('yyyy-MM-dd'))
         task_card.body.addWidget(self.tasks_panel, 1)
-        grid.addWidget(task_card, 1, 1)
+        grid.addWidget(task_card, 0, 1)
 
         grid.setColumnStretch(0, 10)
         grid.setColumnStretch(1, 10)
@@ -1078,12 +1079,17 @@ class CantaloupeWindow(QMainWindow):
         self.today_label.setText(selected.toString('dd.MM.yyyy') + '  ▾')
 
     def select_calendar_date(self, date):
+        self.calendar.setCurrentPage(date.year(), date.month())
         self.calendar.setSelectedDate(date)
         self.tasks_panel.set_date(date)
         tasks_widget = self.ctl.widgets.get('tasks')
         if tasks_widget is not None:
             tasks_widget.set_date(date)
         self.today_label.setText(date.toString('dd.MM.yyyy') + '  ▾')
+
+    def go_to_today(self):
+        """Đưa lịch và danh sách công việc về đúng ngày hiện tại."""
+        self.select_calendar_date(QDate.currentDate())
 
     def open_calendar(self):
         dialog = QDialog(self)
