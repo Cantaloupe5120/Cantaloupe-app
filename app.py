@@ -5,8 +5,8 @@ import urllib.request, urllib.parse
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer, QDate, QObject, Signal, QLocale, QPoint
-from PySide6.QtGui import QFont, QAction, QIcon, QPixmap, QGuiApplication, QColor, QShortcut, QKeySequence
+from PySide6.QtCore import Qt, QTimer, QDate, QObject, Signal, QLocale, QPoint, QSize
+from PySide6.QtGui import QFont, QAction, QIcon, QPixmap, QMovie, QGuiApplication, QColor, QShortcut, QKeySequence
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QLabel, QPushButton, QFrame, QVBoxLayout, QHBoxLayout,
@@ -188,7 +188,8 @@ def write_autostart(enabled):
         return False
     try:
         import winreg
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
+        # Create the per-user Run key when it is absent (common on clean CI profiles).
+        with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
             if enabled:
                 cmd = autostart_command()
                 if not cmd:
@@ -917,7 +918,12 @@ class CantaloupeWindow(QMainWindow):
         self.bubble.setAlignment(Qt.AlignVCenter | Qt.AlignLeft)
         self.cat = ClickLabel()
         self.cat.setCursor(Qt.PointingHandCursor)
-        if not ctl.cat.isNull():
+        if ctl.cat_movie is not None and ctl.cat_movie.isValid():
+            ctl.cat_movie.setScaledSize(QSize(160, 107))
+            self.cat.setAlignment(Qt.AlignCenter)
+            self.cat.setMovie(ctl.cat_movie)
+            ctl.cat_movie.start()
+        elif not ctl.cat.isNull():
             self.cat.setPixmap(ctl.cat.scaled(160, 160, Qt.KeepAspectRatio, Qt.SmoothTransformation))
         self.cat.setFixedSize(165, 165)
         self.cat.clicked.connect(self.next_message)
@@ -1081,6 +1087,14 @@ class Controller(QObject):
         self.metrics = Metrics()
         self.weather = WeatherService(self.store)
         self.cat = QPixmap(str(resource_path('assets/cantaloupe.png')))
+        self.cat_movie = None
+        mascot_gif = resource_path('assets/cantaloupe_mascot.gif')
+        if mascot_gif.is_file():
+            movie = QMovie(str(mascot_gif))
+            if movie.isValid():
+                self.cat_movie = movie
+            else:
+                log('Mascot GIF không hợp lệ; dùng ảnh tĩnh dự phòng')
         self.icon = QIcon(self.cat) if not self.cat.isNull() else QIcon()
         self.window = CantaloupeWindow(self)
         self.widgets = {}
@@ -1395,9 +1409,13 @@ def run_selftest(ctl, out_dir):
         st = again.data['widgets'].get('clock', {})
         check('Vị trí và trạng thái widget được lưu', st.get('x') == clock.x() and st.get('y') == clock.y() and st.get('visible'))
         if sys.platform == 'win32' and getattr(sys, 'frozen', False):
-            ok_on = write_autostart(True) and autostart_enabled()
-            ok_off = write_autostart(False) and not autostart_enabled()
-            check('Bật/tắt khởi động cùng Windows (registry)', ok_on and ok_off)
+            write_on = write_autostart(True)
+            read_on = autostart_enabled() if write_on else False
+            write_off = write_autostart(False)
+            read_off = not autostart_enabled() if write_off else False
+            check('Bật/tắt khởi động cùng Windows (registry)', write_on and read_on and write_off and read_off)
+            if not (write_on and read_on and write_off and read_off):
+                results.append(f'INFO  registry diagnostics: write_on={write_on}, read_on={read_on}, write_off={write_off}, read_off={read_off}')
         else:
             results.append('INFO  bỏ qua kiểm tra registry (không phải bản đóng gói Windows)')
         pump(3000)
