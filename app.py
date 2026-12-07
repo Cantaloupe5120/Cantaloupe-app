@@ -1618,6 +1618,21 @@ def run_selftest(ctl, out_dir):
         ctl.store.flush()
         again = Store()
         check('Ghi chú theo ngày được lưu và đọc lại', again.get_daily_note('2026-12-08') == 'Ghi chú riêng ngày kiểm thử')
+        # Kiểm thử riêng mục Nhắc nhở trong tuần: lấy ghi chú tuần này và lưu trạng thái checkbox.
+        weekly_key = QDate.currentDate().toString('yyyy-MM-dd')
+        again.set_daily_note(weekly_key, 'Việc tuần cần kiểm tra')
+        weekly_test = WeeklyReminderPanel(again)
+        weekly_boxes = weekly_test.findChildren(QCheckBox)
+        check('Nhắc nhở trong tuần lấy công việc từ ghi chú ngày',
+              len(weekly_boxes) == 1 and 'Việc tuần cần kiểm tra' in weekly_boxes[0].text())
+        if weekly_boxes:
+            weekly_boxes[0].setChecked(True)
+            weekly_task_key = f'{weekly_key}|0|Việc tuần cần kiểm tra'
+            check('Đánh dấu hoàn thành nhắc nhở tuần được lưu',
+                  again.is_weekly_done(weekly_task_key))
+        else:
+            check('Đánh dấu hoàn thành nhắc nhở tuần được lưu', False)
+        again.set_daily_note(weekly_key, '')
         again.set_daily_note('2026-12-08', '')
         again.flush()
         check('Xóa ghi chú ngày loại bỏ dữ liệu', '2026-12-08' not in again.data['daily_notes'])
