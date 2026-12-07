@@ -6,7 +6,7 @@ from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer, QDate, QObject, Signal, QLocale, QPoint
-from PySide6.QtGui import QFont, QAction, QIcon, QPixmap, QGuiApplication, QColor, QShortcut, QKeySequence
+from PySide6.QtGui import QFont, QAction, QIcon, QPixmap, QGuiApplication, QColor, QShortcut, QKeySequence, QPainter, QPen
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QLabel, QPushButton, QFrame, QVBoxLayout, QHBoxLayout,
@@ -622,6 +622,35 @@ class DateNotePanel(QWidget):
 
 
 
+class MelonStatusIcon(QWidget):
+    """Biểu tượng dưa lưới đổi màu theo trạng thái hoàn thành."""
+    def __init__(self, done=False, parent=None):
+        super().__init__(parent)
+        self.done = bool(done)
+        self.setFixedSize(28, 24)
+        self.setToolTip('Đã hoàn thành' if self.done else 'Chưa hoàn thành')
+
+    def set_done(self, done):
+        self.done = bool(done)
+        self.setToolTip('Đã hoàn thành' if self.done else 'Chưa hoàn thành')
+        self.update()
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        fill = QColor('#f0c94b' if self.done else '#79ad55')
+        outline = QColor('#c79b2c' if self.done else '#4f873d')
+        painter.setPen(QPen(outline, 1.2))
+        painter.setBrush(fill)
+        painter.drawEllipse(3, 5, 21, 14)
+        painter.setPen(QPen(outline, 1.1))
+        painter.drawLine(8, 6, 9, 18)
+        painter.drawLine(13, 5, 14, 19)
+        painter.drawLine(18, 6, 19, 18)
+        painter.setPen(QPen(QColor('#ffffff'), 1.0))
+        painter.drawLine(5, 9, 5, 14)
+
+
 class WeeklyReminderPanel(QWidget):
     """Tự biến từng dòng ghi chú từ thứ Hai đến Chủ Nhật thành việc có thể tick."""
     def __init__(self, store):
@@ -681,16 +710,24 @@ class WeeklyReminderPanel(QWidget):
             self.items_layout.addWidget(empty)
         else:
             for date, label, task_key in tasks:
+                row = QWidget()
+                row_layout = QHBoxLayout(row)
+                row_layout.setContentsMargins(0, 0, 0, 0)
+                row_layout.setSpacing(6)
                 cb = QCheckBox(f"{date.toString('ddd dd/MM')}  ·  {label}")
-                cb.setChecked(self.store.is_weekly_done(task_key))
+                done = self.store.is_weekly_done(task_key)
+                cb.setChecked(done)
                 cb.setToolTip('Đánh dấu hoàn thành')
                 cb.setProperty('weekly_task_key', task_key)
-                # QCheckBox.toggled phát bool trực tiếp, tránh ép Qt.CheckState sang int
-                # (PySide6/Qt6 có thể ném TypeError trong slot lambda).
+                melon = MelonStatusIcon(done)
+                row_layout.addWidget(melon, 0, Qt.AlignVCenter)
+                row_layout.addWidget(cb, 1)
+                # Biểu tượng xanh khi chưa làm, vàng dưa lưới khi đã tích hoàn thành.
                 cb.toggled.connect(
-                    lambda checked, key=task_key: self._set_task_done(key, checked)
+                    lambda checked, key=task_key, icon=melon:
+                        (icon.set_done(checked), self._set_task_done(key, checked))
                 )
-                self.items_layout.addWidget(cb)
+                self.items_layout.addWidget(row)
         self._building = False
         done = sum(1 for _, _, key in tasks if self.store.is_weekly_done(key))
         self.summary.setText(f'{done}/{len(tasks)} việc hoàn thành trong tuần')
