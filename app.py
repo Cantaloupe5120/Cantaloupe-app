@@ -639,6 +639,18 @@ class WeeklyReminderPanel(QWidget):
         self.store.dailyNotesChanged.connect(lambda *_: self.refresh())
         self.refresh()
 
+    def _set_task_done(self, task_key, checked):
+        self.store.set_weekly_done(task_key, bool(checked))
+        done = sum(
+            1 for i in range(self.items_layout.count())
+            if isinstance((w := self.items_layout.itemAt(i).widget()), QCheckBox) and w.isChecked()
+        )
+        total = sum(
+            1 for i in range(self.items_layout.count())
+            if isinstance(self.items_layout.itemAt(i).widget(), QCheckBox)
+        )
+        self.summary.setText(f'{done}/{total} việc hoàn thành trong tuần')
+
     def refresh(self):
         while self.items_layout.count():
             item = self.items_layout.takeAt(0)
@@ -673,8 +685,10 @@ class WeeklyReminderPanel(QWidget):
                 cb.setChecked(self.store.is_weekly_done(task_key))
                 cb.setToolTip('Đánh dấu hoàn thành')
                 cb.setProperty('weekly_task_key', task_key)
-                cb.stateChanged.connect(
-                    lambda state, key=task_key: self.store.set_weekly_done(key, int(state) == int(Qt.Checked))
+                # QCheckBox.toggled phát bool trực tiếp, tránh ép Qt.CheckState sang int
+                # (PySide6/Qt6 có thể ném TypeError trong slot lambda).
+                cb.toggled.connect(
+                    lambda checked, key=task_key: self._set_task_done(key, checked)
                 )
                 self.items_layout.addWidget(cb)
         self._building = False
