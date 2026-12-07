@@ -1040,7 +1040,8 @@ class CantaloupeWindow(QMainWindow):
         now = datetime.now()
         self.clock_label.setText(now.strftime('%H:%M:%S'))
         self.date_label.setText('Dương lịch: ' + vi_date(now) + '\nÂm lịch: ' + lunar_date(now.date()))
-        self.today_label.setText(now.strftime('%d.%m.%Y') + '  ▾')
+        selected = self.calendar.selectedDate() if hasattr(self, 'calendar') else QDate.currentDate()
+        self.today_label.setText(selected.toString('dd.MM.yyyy') + '  ▾')
 
     def select_calendar_date(self, date):
         self.calendar.setSelectedDate(date)
