@@ -188,7 +188,8 @@ def write_autostart(enabled):
         return False
     try:
         import winreg
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
+        # Create the per-user Run key when it is absent (common on clean CI profiles).
+        with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
             if enabled:
                 cmd = autostart_command()
                 if not cmd:
@@ -1408,9 +1409,13 @@ def run_selftest(ctl, out_dir):
         st = again.data['widgets'].get('clock', {})
         check('Vị trí và trạng thái widget được lưu', st.get('x') == clock.x() and st.get('y') == clock.y() and st.get('visible'))
         if sys.platform == 'win32' and getattr(sys, 'frozen', False):
-            ok_on = write_autostart(True) and autostart_enabled()
-            ok_off = write_autostart(False) and not autostart_enabled()
-            check('Bật/tắt khởi động cùng Windows (registry)', ok_on and ok_off)
+            write_on = write_autostart(True)
+            read_on = autostart_enabled() if write_on else False
+            write_off = write_autostart(False)
+            read_off = not autostart_enabled() if write_off else False
+            check('Bật/tắt khởi động cùng Windows (registry)', write_on and read_on and write_off and read_off)
+            if not (write_on and read_on and write_off and read_off):
+                results.append(f'INFO  registry diagnostics: write_on={write_on}, read_on={read_on}, write_off={write_off}, read_off={read_off}')
         else:
             results.append('INFO  bỏ qua kiểm tra registry (không phải bản đóng gói Windows)')
         pump(3000)
