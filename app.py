@@ -477,8 +477,8 @@ class Card(QFrame):
         super().__init__()
         self.setObjectName('card')
         self.body = QVBoxLayout(self)
-        self.body.setContentsMargins(20, 17, 20, 18)
-        self.body.setSpacing(10)
+        self.body.setContentsMargins(14, 10, 14, 12)
+        self.body.setSpacing(6)
         head = QHBoxLayout()
         self.title_label = QLabel(title)
         self.title_label.setObjectName('cardTitle')
@@ -894,21 +894,29 @@ class CantaloupeWindow(QMainWindow):
         self.setWindowTitle('Cantaloupe App · Matcha Edition')
         self.setWindowIcon(ctl.icon)
         scr = QGuiApplication.primaryScreen().availableGeometry()
-        self.resize(min(1380, scr.width() - 60), min(900, scr.height() - 60))
-        self.setMinimumSize(820, 520)
+        # Fit the dashboard to the usable desktop area instead of forcing
+        # an 800px-tall content canvas that creates a vertical scrollbar.
+        compact = scr.height() <= 820
+        self.setMinimumSize(700, 460)
+        self.setGeometry(scr.adjusted(8, 8, -8, -8))
 
         scroll = QScrollArea()
         scroll.setObjectName('scroll')
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.dashboard_scroll = scroll
         root = QWidget()
         root.setObjectName('root')
-        root.setMinimumSize(1000, 800)
+        root.setMinimumSize(0, 0)
+        self.dashboard_root = root
         scroll.setWidget(root)
         self.setCentralWidget(scroll)
         outer = QVBoxLayout(root)
-        outer.setContentsMargins(25, 20, 25, 22)
-        outer.setSpacing(16)
+        outer.setContentsMargins(14 if compact else 18, 9 if compact else 13,
+                                 14 if compact else 18, 9 if compact else 13)
+        outer.setSpacing(8 if compact else 11)
 
         top = QHBoxLayout()
         brand = QLabel('🍈  CANTALOUPE')
@@ -936,11 +944,15 @@ class CantaloupeWindow(QMainWindow):
         outer.addLayout(top)
 
         hero = QHBoxLayout()
-        hero.setSpacing(16)
+        hero.setSpacing(10 if compact else 14)
+        hero_height = max(145, min(190, int(scr.height() * 0.22)))
         clock = Card('MỘT NGÀY THẬT DỊU DÀNG', 'YOUR LITTLE HAPPY PLACE')
-        clock.setFixedHeight(225)
+        clock.setFixedHeight(hero_height)
         self.clock_label = QLabel('--:--:--')
         self.clock_label.setObjectName('clock')
+        clock_font = self.clock_label.font()
+        clock_font.setPointSize(max(40, min(58, int(scr.height() * 0.075))))
+        self.clock_label.setFont(clock_font)
         self.date_label = QLabel('')
         self.date_label.setObjectName('heroDate')
         sub = QLabel('Hít thở thật sâu. Hôm nay mình lại làm tốt nhé!')
@@ -951,7 +963,7 @@ class CantaloupeWindow(QMainWindow):
         hero.addWidget(clock, 6)
 
         mascot = Card('GÓC NHỎ CANTALOUPE', 'CHẠM VÀO HÌNH ĐỂ ĐỔI LỜI NHẮN')
-        mascot.setFixedHeight(225)
+        mascot.setFixedHeight(hero_height)
         mrow = QHBoxLayout()
         self.bubble = QLabel(greeting())
         self.bubble.setObjectName('bubble')
@@ -959,9 +971,10 @@ class CantaloupeWindow(QMainWindow):
         self.bubble.setAlignment(Qt.AlignVCenter | Qt.AlignLeft)
         self.cat = ClickLabel()
         self.cat.setCursor(Qt.PointingHandCursor)
+        cat_size = max(112, min(145, int(hero_height * 0.72)))
         if not ctl.cat.isNull():
-            self.cat.setPixmap(ctl.cat.scaled(160, 160, Qt.KeepAspectRatio, Qt.SmoothTransformation))
-        self.cat.setFixedSize(165, 165)
+            self.cat.setPixmap(ctl.cat.scaled(cat_size, cat_size, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        self.cat.setFixedSize(cat_size, cat_size)
         self.cat.clicked.connect(self.next_message)
         mrow.addWidget(self.bubble, 1)
         mrow.addWidget(self.cat)
@@ -970,12 +983,12 @@ class CantaloupeWindow(QMainWindow):
         outer.addLayout(hero)
 
         grid = QGridLayout()
-        grid.setHorizontalSpacing(16)
-        grid.setVerticalSpacing(16)
+        grid.setHorizontalSpacing(10 if compact else 14)
+        grid.setVerticalSpacing(9 if compact else 12)
         outer.addLayout(grid, 1)
 
         self.weather_card = Card('THỜI TIẾT', store.data['city'].upper())
-        self.weather_card.setMinimumHeight(215)
+        self.weather_card.setMinimumHeight(0)
         wrow = QHBoxLayout()
         self.weather_temp = QLabel('…')
         self.weather_temp.setObjectName('weatherTemp')
@@ -1010,13 +1023,15 @@ class CantaloupeWindow(QMainWindow):
 
         cal_card = Card('LỊCH CỦA MÌNH', 'CHỌN NGÀY BẤT KỲ')
         self.calendar = make_calendar(self.ctl.store, self)
+        self.calendar.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self.calendar.setMinimumSize(0, 0)
         self.calendar.clicked.connect(self.select_calendar_date)
         self.calendar.activated.connect(lambda date: _edit_calendar_note(self, self.calendar, store, date))
         cal_card.body.addWidget(self.calendar)
         grid.addWidget(cal_card, 0, 2, 2, 1)
 
         note_card = Card('GHI CHÚ NHANH', 'TỰ ĐỘNG LƯU')
-        self.note_panel = NotePanel(store, min_height=120)
+        self.note_panel = NotePanel(store, min_height=max(72, min(112, int(scr.height() * 0.14))))
         note_card.body.addWidget(self.note_panel, 1)
         grid.addWidget(note_card, 1, 0)
 
@@ -1436,6 +1451,9 @@ def run_selftest(ctl, out_dir):
         ctl.show_all_widgets()
         pump(1200)
         check('Tất cả widget hiển thị', all(w.isVisible() for w in ctl.widgets.values()))
+        check('Dashboard không ép nội dung cao hơn màn hình',
+              win.dashboard_root.minimumHeight() == 0
+              and win.dashboard_scroll.verticalScrollBarPolicy() == Qt.ScrollBarAlwaysOff)
         check('Widget Ghi chú đồng bộ với Dashboard',
               ctl.widgets['note'].panel.edit.toPlainText() == 'Ghi chú kiểm thử: tiếng Việt có dấu')
         check('Widget Việc hôm nay đồng bộ với Dashboard',
