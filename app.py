@@ -1225,6 +1225,29 @@ class CantaloupeWindow(QMainWindow):
         weekly_card = Card('NHẮC NHỞ TRONG TUẦN', 'TỪ GHI CHÚ NGÀY · TÍCH ĐỂ HOÀN THÀNH')
         self.weekly_panel = WeeklyReminderPanel(store)
         weekly_card.body.addWidget(self.weekly_panel, 1)
+
+        # Ảnh cá nhân ở vùng trung tâm, lưu trong thư mục dữ liệu người dùng.
+        self.dashboard_image_label = QLabel('🍈  Góc ảnh của cậu\\nChọn một tấm ảnh để trang trí Dashboard')
+        self.dashboard_image_label.setAlignment(Qt.AlignCenter)
+        self.dashboard_image_label.setMinimumHeight(92)
+        self.dashboard_image_label.setMaximumHeight(130)
+        self.dashboard_image_label.setStyleSheet(
+            "QLabel { background: #f3f8eb; border: 1px dashed #b9d3a8; "
+            "border-radius: 12px; color: #78916c; padding: 6px; }"
+        )
+        weekly_card.body.addWidget(self.dashboard_image_label)
+        image_actions = QHBoxLayout()
+        self.choose_image_btn = QPushButton('Chọn / Thay ảnh')
+        self.choose_image_btn.setObjectName('softButton')
+        self.choose_image_btn.clicked.connect(self.choose_dashboard_image)
+        self.clear_image_btn = QPushButton('Xóa ảnh')
+        self.clear_image_btn.setObjectName('softButton')
+        self.clear_image_btn.clicked.connect(self.clear_dashboard_image)
+        image_actions.addWidget(self.choose_image_btn)
+        image_actions.addWidget(self.clear_image_btn)
+        weekly_card.body.addLayout(image_actions)
+        self.refresh_dashboard_image()
+
         grid.addWidget(weekly_card, 0, 1, 3, 1)
         grid.addWidget(self.system_card, 3, 0, 1, 2)
 
@@ -1252,6 +1275,55 @@ class CantaloupeWindow(QMainWindow):
         self.on_weather(ctl.weather.latest)
         self.on_metrics(ctl.metrics.latest)
         self.tick()
+
+    def refresh_dashboard_image(self):
+        path = self.ctl.store.data.get('dashboard_image', '')
+        if path and Path(path).is_file():
+            pix = QPixmap(path)
+            if not pix.isNull():
+                self.dashboard_image_label.setPixmap(
+                    pix.scaled(self.dashboard_image_label.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation)
+                )
+                self.dashboard_image_label.setToolTip(path)
+                return
+        self.dashboard_image_label.setPixmap(QPixmap())
+        self.dashboard_image_label.setText('🍈  Góc ảnh của cậu\\nChọn một tấm ảnh để trang trí Dashboard')
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if hasattr(self, 'dashboard_image_label'):
+            self.refresh_dashboard_image()
+
+    def choose_dashboard_image(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self, 'Chọn ảnh cho Dashboard', '',
+            'Hình ảnh (*.png *.jpg *.jpeg *.bmp *.webp)'
+        )
+        if not path:
+            return
+        try:
+            source = Path(path)
+            suffix = source.suffix.lower() or '.png'
+            destination = data_dir() / ('dashboard_image' + suffix)
+            shutil.copy2(str(source), str(destination))
+            self.ctl.store.data['dashboard_image'] = str(destination)
+            self.ctl.store.queue_save()
+            self.refresh_dashboard_image()
+        except Exception as e:
+            log(f'Không thể đặt ảnh Dashboard: {e}')
+            QMessageBox.warning(self, 'Không thể mở ảnh', f'Có lỗi khi lưu ảnh: {e}')
+
+    def clear_dashboard_image(self):
+        path = self.ctl.store.data.get('dashboard_image', '')
+        self.ctl.store.data['dashboard_image'] = ''
+        self.ctl.store.queue_save()
+        self.dashboard_image_label.setPixmap(QPixmap())
+        self.dashboard_image_label.setText('🍈  Góc ảnh của cậu\\nChọn một tấm ảnh để trang trí Dashboard')
+        if path:
+            try:
+                Path(path).unlink(missing_ok=True)
+            except OSError:
+                pass
 
     def next_message(self):
         idx = random.randrange(len(MESSAGES))
