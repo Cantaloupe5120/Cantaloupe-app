@@ -1,0 +1,1461 @@
+# -*- coding: utf-8 -*-
+"""Cantaloupe App 3.0 - Matcha Edition (Windows 10/11)."""
+import sys, os, json, copy, time, random, threading, traceback, tempfile, math
+import urllib.request, urllib.parse
+from datetime import datetime
+from pathlib import Path
+
+from PySide6.QtCore import Qt, QTimer, QDate, QObject, Signal, QLocale, QPoint
+from PySide6.QtGui import QFont, QAction, QIcon, QPixmap, QGuiApplication, QColor, QShortcut, QKeySequence
+from PySide6.QtNetwork import QLocalServer, QLocalSocket
+from PySide6.QtWidgets import (
+    QApplication, QMainWindow, QWidget, QLabel, QPushButton, QFrame, QVBoxLayout, QHBoxLayout,
+    QGridLayout, QProgressBar, QTextEdit, QLineEdit, QListWidget, QListWidgetItem, QCalendarWidget,
+    QMessageBox, QInputDialog, QSizePolicy, QSystemTrayIcon, QMenu, QScrollArea, QCheckBox,
+    QGraphicsDropShadowEffect,
+)
+
+try:
+    import psutil
+except ImportError:  # pragma: no cover
+    psutil = None
+
+APP_NAME = 'Cantaloupe App'
+VERSION = '3.0.0'
+PIPE_NAME = 'CantaloupeAppSingleton-v3'
+RUN_KEY = r'Software\Microsoft\Windows\CurrentVersion\Run'
+RUN_NAME = 'CantaloupeApp'
+WEEKDAYS = ['Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy', 'Chủ Nhật']
+WIDGET_WIDTH = 300
+MESSAGES = [
+    'Cậu làm việc chăm chỉ lắm! Nghỉ giải lao một chút nhé ☕',
+    'Nhớ uống nước nha 💧 Cantaloupe đang cổ vũ cậu đó!',
+    'Hít thở thật sâu. Hôm nay mình lại làm tốt nhé! 🌿',
+    'Đứng dậy vươn vai một chút nào ~',
+    'Xong một việc nhỏ rồi thì tick vào danh sách thôi! ✅',
+    'Chậm một chút cũng không sao đâu.',
+]
+
+
+# ---------------------------------------------------------------- tiện ích
+def resource_path(rel):
+    base = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
+    return base / rel
+
+
+def data_dir():
+    custom = os.environ.get('CANTALOUPE_DATA_DIR') or os.environ.get('MOCHI_DATA_DIR')
+    # Keep the legacy folder so existing notes, tasks and settings survive the rebrand.
+    p = Path(custom) if custom else Path(os.getenv('APPDATA', str(Path.home()))) / 'MochiDesktop'
+    p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def log(msg):
+    try:
+        f = data_dir() / 'cantaloupe.log'
+        if f.exists() and f.stat().st_size > 512 * 1024:
+            f.unlink()
+        with open(f, 'a', encoding='utf-8') as fh:
+            fh.write(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] {msg}\n")
+    except Exception:
+        pass
+
+
+def _excepthook(t, v, tb):
+    log(''.join(traceback.format_exception(t, v, tb)))
+
+
+sys.excepthook = _excepthook
+
+
+def vi_date(now):
+    return f'{WEEKDAYS[now.weekday()]}, {now:%d/%m/%Y}'
+
+
+
+
+def _int_floor(x):
+    return int(x // 1)
+
+def _jd_from_date(day, month, year):
+    a = _int_floor((14 - month) / 12)
+    y = year + 4800 - a
+    m = month + 12 * a - 3
+    jd = day + _int_floor((153 * m + 2) / 5) + 365 * y + _int_floor(y / 4) - _int_floor(y / 100) + _int_floor(y / 400) - 32045
+    if jd < 2299161:
+        jd = day + _int_floor((153 * m + 2) / 5) + 365 * y + _int_floor(y / 4) - 32083
+    return jd
+
+def _new_moon(k):
+    import math
+    t = k / 1236.85; t2=t*t; t3=t2*t; dr=math.pi/180
+    jd1=2415020.75933 + 29.53058868*k + 0.0001178*t2 - 0.000000155*t3
+    jd1 += 0.00033*math.sin((166.56 + 132.87*t - 0.009173*t2)*dr)
+    m=359.2242 + 29.10535608*k - 0.0000333*t2 - 0.00000347*t3
+    mp=306.0253 + 385.81691806*k + 0.0107306*t2 + 0.00001236*t3
+    f=21.2964 + 390.67050646*k - 0.0016528*t2 - 0.00000239*t3
+    c1=(0.1734-0.000393*t)*math.sin(m*dr)+0.0021*math.sin(2*dr*m)
+    c1-=0.4068*math.sin(mp*dr)+0.0161*math.sin(2*dr*mp)+0.0004*math.sin(3*dr*mp)
+    c1+=0.0104*math.sin(2*dr*f)-0.0051*math.sin(dr*(m+mp))-0.0074*math.sin(dr*(m-mp))
+    c1+=0.0004*math.sin(dr*(2*f+m))-0.0004*math.sin(dr*(2*f-m))-0.0006*math.sin(dr*(2*f+mp))+0.0010*math.sin(dr*(2*f-mp))+0.0005*math.sin(dr*(2*mp+m))
+    if t < -11: delta=0.001+0.000839*t+0.0002261*t2-0.00000845*t3-0.000000081*t*t3
+    else: delta=-0.000278+0.000265*t+0.000262*t2
+    return jd1+c1-delta
+
+def _sun_longitude(jdn):
+    import math
+    t=(jdn-2451545.0)/36525; t2=t*t; dr=math.pi/180
+    m=357.52910+35999.05030*t-0.0001559*t2-0.00000048*t*t2
+    l0=280.46645+36000.76983*t+0.0003032*t2
+    dl=(1.914600-0.004817*t-0.000014*t2)*math.sin(dr*m)+(0.019993-0.000101*t)*math.sin(2*dr*m)+0.000290*math.sin(3*dr*m)
+    return (l0+dl)*dr % (2*math.pi)
+
+def _new_moon_day(k, tz=7): return _int_floor(_new_moon(k)+0.5+tz/24)
+def _sun_longitude_sector(day, tz=7): return _int_floor(_sun_longitude(day-0.5-tz/24)/(math.pi/6))
+def _lunar_month_11(year, tz=7):
+    off=_jd_from_date(31,12,year)-2415021; k=_int_floor(off/29.530588853)
+    nm=_new_moon_day(k,tz)
+    if _sun_longitude_sector(nm,tz)>=9: nm=_new_moon_day(k-1,tz)
+    return nm
+def _leap_month_offset(a11,tz=7):
+    k=_int_floor(0.5+(a11-2415021.076998695)/29.530588853); last=0; i=1
+    arc=_sun_longitude_sector(_new_moon_day(k+i,tz),tz)
+    while arc!=last and i<14:
+        last=arc; i+=1; arc=_sun_longitude_sector(_new_moon_day(k+i,tz),tz)
+    return i-1
+def solar_to_lunar(day,month,year,tz=7):
+    import math
+    day_number=_jd_from_date(day,month,year); k=_int_floor((day_number-2415021.076998695)/29.530588853)
+    month_start=_new_moon_day(k+1,tz)
+    if month_start>day_number: month_start=_new_moon_day(k,tz)
+    a11=_lunar_month_11(year,tz); b11=a11
+    if a11>=month_start:
+        lunar_year=year; a11=_lunar_month_11(year-1,tz)
+    else:
+        lunar_year=year+1; b11=_lunar_month_11(year+1,tz)
+    lunar_day=day_number-month_start+1; diff=_int_floor((month_start-a11)/29)
+    lunar_month=diff+11; leap=False
+    if b11-a11>365:
+        leap_diff=_leap_month_offset(a11,tz)
+        if diff>=leap_diff:
+            lunar_month=diff+10
+            if diff==leap_diff: leap=True
+    if lunar_month>12: lunar_month-=12
+    if lunar_month>=11 and diff<4: lunar_year-=1
+    return lunar_day,lunar_month,lunar_year,leap
+
+def lunar_date(d):
+    try:
+        ld,lm,ly,leap=solar_to_lunar(d.day,d.month,d.year)
+        return f'{ld:02d}/{lm:02d}/{ly}' + (' (nhuận)' if leap else '')
+    except Exception:
+        return 'Không tính được âm lịch'
+
+
+def greeting():
+    h = datetime.now().hour
+    if h < 11:
+        return 'Chào buổi sáng! Hôm nay mình cùng cố gắng nhé 🍵'
+    if h < 14:
+        return 'Trưa rồi, nhớ ăn uống đầy đủ nha 🍙'
+    if h < 18:
+        return 'Buổi chiều rồi, cậu làm tốt lắm! 🌿'
+    return 'Buổi tối rồi, thư giãn một chút nhé 🌙'
+
+
+# ------------------------------------------------- khởi động cùng Windows
+def autostart_command():
+    if getattr(sys, 'frozen', False):
+        return f'"{sys.executable}" --autostart'
+    return None
+
+
+def autostart_enabled():
+    if sys.platform != 'win32':
+        return False
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
+            winreg.QueryValueEx(k, RUN_NAME)
+        return True
+    except OSError:
+        return False
+
+
+def write_autostart(enabled):
+    if sys.platform != 'win32':
+        return False
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
+            if enabled:
+                cmd = autostart_command()
+                if not cmd:
+                    return False
+                winreg.SetValueEx(k, RUN_NAME, 0, winreg.REG_SZ, cmd)
+            else:
+                try:
+                    winreg.DeleteValue(k, RUN_NAME)
+                except FileNotFoundError:
+                    pass
+        return True
+    except OSError as e:
+        log(f'autostart error: {e}')
+        return False
+
+
+# ------------------------------------------------------------ dữ liệu
+DEFAULT_DATA = {
+    'note': 'Chào ngày mới nhé! 🍵\n\n• Làm việc tập trung\n• Uống đủ nước\n• Nghỉ ngơi đúng giờ',
+    'tasks': [
+        {'text': 'Hoàn thiện công việc quan trọng', 'done': False},
+        {'text': 'Kiểm tra email và lịch hôm nay', 'done': False},
+        {'text': 'Nghỉ giải lao 10 phút', 'done': True},
+    ],
+    'city': 'Hà Nội',
+    'widgets': {},
+    'tray_hint': False,
+    'daily_notes': {},
+}
+
+
+class Store(QObject):
+    """Kho dữ liệu dùng chung. Tự lưu (có trễ 0,4 giây) bằng cách ghi file tạm rồi thay thế."""
+    noteChanged = Signal(str, object)
+    tasksChanged = Signal(object)
+
+    def __init__(self):
+        super().__init__()
+        self.path = data_dir() / 'data.json'
+        self._dirty = False
+        self._timer = QTimer(self)
+        self._timer.setSingleShot(True)
+        self._timer.setInterval(400)
+        self._timer.timeout.connect(self.flush)
+        self.data = self._load()
+
+    def _load(self):
+        data = copy.deepcopy(DEFAULT_DATA)
+        if not self.path.exists():
+            return data
+        try:
+            raw = json.loads(self.path.read_text(encoding='utf-8'))
+            if not isinstance(raw, dict):
+                raise ValueError('data.json không phải đối tượng JSON')
+            if isinstance(raw.get('note'), str):
+                data['note'] = raw['note']
+            if isinstance(raw.get('tasks'), list):
+                data['tasks'] = [{'text': str(t.get('text', '')), 'done': bool(t.get('done'))}
+                                 for t in raw['tasks'] if isinstance(t, dict)]
+            if isinstance(raw.get('city'), str) and raw['city'].strip():
+                data['city'] = raw['city'].strip()
+            if isinstance(raw.get('widgets'), dict):
+                data['widgets'] = {k: v for k, v in raw['widgets'].items() if isinstance(v, dict)}
+            data['tray_hint'] = bool(raw.get('tray_hint'))
+            if isinstance(raw.get('daily_notes'), dict):
+                data['daily_notes'] = {str(k): str(v) for k, v in raw['daily_notes'].items() if isinstance(v, str) and v.strip()}
+            return data
+        except Exception as e:
+            log(f'Không đọc được data.json: {e}')
+            try:
+                self.path.rename(self.path.with_name(f'data.corrupt-{datetime.now():%Y%m%d-%H%M%S}.json'))
+            except OSError:
+                pass
+            return copy.deepcopy(DEFAULT_DATA)
+
+    def queue_save(self):
+        self._dirty = True
+        self._timer.start()
+
+    def flush(self):
+        if not self._dirty:
+            return
+        tmp = self.path.with_name('data.json.tmp')
+        try:
+            tmp.write_text(json.dumps(self.data, ensure_ascii=False, indent=2), encoding='utf-8')
+            os.replace(tmp, self.path)
+            self._dirty = False
+        except OSError as e:
+            log(f'Lỗi lưu dữ liệu: {e}')
+
+    def set_note(self, text, origin=None):
+        if text == self.data['note']:
+            return
+        self.data['note'] = text
+        self.queue_save()
+        self.noteChanged.emit(text, origin)
+
+    def set_tasks(self, tasks, origin=None):
+        self.data['tasks'] = tasks
+        self.queue_save()
+        self.tasksChanged.emit(origin)
+
+    def set_daily_note(self, date_key, text):
+        text = text.strip()
+        if text:
+            self.data['daily_notes'][date_key] = text
+        else:
+            self.data['daily_notes'].pop(date_key, None)
+        self.queue_save()
+
+    def get_daily_note(self, date_key):
+        return self.data.get('daily_notes', {}).get(date_key, '')
+
+    def set_widget(self, key, **kw):
+        self.data['widgets'].setdefault(key, {}).update(kw)
+        self.queue_save()
+
+
+# ----------------------------------------------------- số liệu máy tính
+class Metrics(QObject):
+    updated = Signal(dict)
+
+    def __init__(self):
+        super().__init__()
+        self.latest = {'ok': False}
+        self._extra = []
+        self._count = 0
+        if psutil:
+            try:
+                psutil.cpu_percent(interval=None)
+            except Exception:
+                pass
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.refresh)
+        self.timer.start(2000)
+        self.refresh()
+
+    def refresh(self):
+        info = {'ok': False}
+        if psutil:
+            try:
+                gb = 1024 ** 3
+                vm = psutil.virtual_memory()
+                drive = os.environ.get('SystemDrive', 'C:') + '\\'
+                du = psutil.disk_usage(drive)
+                info.update(ok=True, cpu=psutil.cpu_percent(interval=None), ram=vm.percent,
+                            ram_used=vm.used / gb, ram_total=vm.total / gb,
+                            disk=du.percent, disk_name=drive[:2], disk_free=du.free / gb,
+                            disk_total=du.total / gb)
+                if self._count % 15 == 0:
+                    self._extra = []
+                    for part in psutil.disk_partitions(all=False):
+                        if 'cdrom' in part.opts or not part.mountpoint:
+                            continue
+                        if part.mountpoint.upper().startswith(drive.upper()):
+                            continue
+                        try:
+                            self._extra.append((part.mountpoint[:2], psutil.disk_usage(part.mountpoint).percent))
+                        except Exception:
+                            pass
+                info['others'] = list(self._extra[:4])
+            except Exception as e:
+                log(f'Metrics error: {e}')
+                info['ok'] = False
+        self._count += 1
+        self.latest = info
+        self.updated.emit(info)
+
+
+# ------------------------------------------------------------ thời tiết
+def describe_weather(code):
+    if code == 0:
+        return 'Trời quang', '☀️'
+    if code in (1, 2):
+        return 'Ít mây', '🌤️'
+    if code == 3:
+        return 'Nhiều mây', '☁️'
+    if code in (45, 48):
+        return 'Có sương mù', '🌫️'
+    if code in (51, 53, 55, 56, 57):
+        return 'Mưa phùn', '🌦️'
+    if code in (61, 63, 65, 66, 67, 80, 81, 82):
+        return 'Có mưa', '🌧️'
+    if code in (71, 73, 75, 77, 85, 86):
+        return 'Có tuyết', '❄️'
+    if code in (95, 96, 99):
+        return 'Có dông', '⛈️'
+    return 'Thời tiết thay đổi', '🌤️'
+
+
+def fetch_weather(city):
+    def get(url, params):
+        req = urllib.request.Request(url + '?' + urllib.parse.urlencode(params),
+                                     headers={'User-Agent': 'CantaloupeApp/3.0'})
+        with urllib.request.urlopen(req, timeout=8) as r:
+            return json.loads(r.read().decode('utf-8'))
+    geo = get('https://geocoding-api.open-meteo.com/v1/search',
+              {'name': city, 'count': 1, 'language': 'vi', 'format': 'json'})
+    place = (geo.get('results') or [None])[0]
+    if not place:
+        return {'ok': False, 'temp': '--°C', 'desc': 'Không tìm thấy địa điểm', 'detail': 'Kiểm tra tên thành phố', 'icon': '❓'}
+    wx = get('https://api.open-meteo.com/v1/forecast',
+             {'latitude': place['latitude'], 'longitude': place['longitude'], 'timezone': 'auto',
+              'current': 'temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m'}).get('current', {})
+    desc, icon = describe_weather(int(wx.get('weather_code', 0)))
+    return {'ok': True, 'temp': f"{round(wx.get('temperature_2m', 0))}°C", 'desc': desc, 'icon': icon,
+            'detail': f"Độ ẩm {wx.get('relative_humidity_2m', '--')}%  ·  Gió {wx.get('wind_speed_10m', '--')} km/h"}
+
+
+class WeatherService(QObject):
+    updated = Signal(dict)
+    _done = Signal(object)
+
+    def __init__(self, store):
+        super().__init__()
+        self.store = store
+        self.busy = False
+        self.latest = {'ok': False, 'temp': '…', 'desc': 'Đang cập nhật thời tiết…',
+                       'detail': 'Dữ liệu thời tiết trực tuyến', 'icon': '🌤️'}
+        self._done.connect(self._finish)
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.refresh)
+        self.timer.start(30 * 60 * 1000)
+
+    def refresh(self):
+        if self.busy:
+            return
+        self.busy = True
+        city = self.store.data.get('city', 'Hà Nội')
+
+        def work():
+            try:
+                res = fetch_weather(city)
+            except Exception as e:
+                log(f'Weather error: {e}')
+                res = None
+            self._done.emit(res)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _finish(self, res):
+        self.busy = False
+        if res is None:
+            if self.latest.get('ok'):
+                self.latest = dict(self.latest, detail='Mất kết nối · đang hiển thị dữ liệu cũ')
+            else:
+                self.latest = {'ok': False, 'temp': '--°C', 'desc': 'Chưa lấy được dữ liệu',
+                               'detail': 'Kiểm tra kết nối Internet', 'icon': '📡'}
+            QTimer.singleShot(60 * 1000, self.refresh)
+        else:
+            self.latest = res
+        self.updated.emit(self.latest)
+
+
+# ------------------------------------------------------- thành phần chung
+class Card(QFrame):
+    def __init__(self, title, subtitle=None):
+        super().__init__()
+        self.setObjectName('card')
+        self.body = QVBoxLayout(self)
+        self.body.setContentsMargins(20, 17, 20, 18)
+        self.body.setSpacing(10)
+        head = QHBoxLayout()
+        self.title_label = QLabel(title)
+        self.title_label.setObjectName('cardTitle')
+        head.addWidget(self.title_label)
+        head.addStretch()
+        if subtitle:
+            sub = QLabel(subtitle)
+            sub.setObjectName('muted')
+            head.addWidget(sub)
+        self.body.addLayout(head)
+
+
+class ClickLabel(QLabel):
+    clicked = Signal()
+
+    def mousePressEvent(self, e):
+        self.clicked.emit()
+
+
+class MetricRow(QWidget):
+    def __init__(self, name):
+        super().__init__()
+        v = QVBoxLayout(self)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(4)
+        top = QHBoxLayout()
+        self.name = QLabel(name)
+        self.name.setObjectName('metricName')
+        self.value = QLabel('--%')
+        self.value.setObjectName('metricValue')
+        top.addWidget(self.name)
+        top.addStretch()
+        top.addWidget(self.value)
+        v.addLayout(top)
+        self.bar = QProgressBar()
+        self.bar.setRange(0, 100)
+        self.bar.setTextVisible(False)
+        self.bar.setFixedHeight(9)
+        v.addWidget(self.bar)
+
+    def set(self, percent, text=None):
+        if percent is None:
+            self.value.setText('N/A')
+            self.bar.setValue(0)
+            return
+        self.bar.setValue(int(round(percent)))
+        self.value.setText(text or f'{percent:.0f}%')
+
+
+class NotePanel(QWidget):
+    def __init__(self, store, min_height=150):
+        super().__init__()
+        self.store = store
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        self.edit = QTextEdit()
+        self.edit.setAcceptRichText(False)
+        self.edit.setPlaceholderText('Viết vài điều cần nhớ…')
+        self.edit.setMinimumHeight(min_height)
+        self.edit.setPlainText(store.data['note'])
+        self.edit.textChanged.connect(self._changed)
+        store.noteChanged.connect(self._external)
+        lay.addWidget(self.edit)
+
+    def _changed(self):
+        self.store.set_note(self.edit.toPlainText(), self)
+
+    def _external(self, text, origin):
+        if origin is self or text == self.edit.toPlainText():
+            return
+        pos = self.edit.textCursor().position()
+        self.edit.blockSignals(True)
+        self.edit.setPlainText(text)
+        cur = self.edit.textCursor()
+        cur.setPosition(min(pos, len(text)))
+        self.edit.setTextCursor(cur)
+        self.edit.blockSignals(False)
+
+
+class TasksPanel(QWidget):
+    def __init__(self, store, list_height=None):
+        super().__init__()
+        self.store = store
+        self._busy = False
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(8)
+        self.list = QListWidget()
+        self.list.setObjectName('taskList')
+        self.list.setToolTip('Tick để hoàn thành · nhấp đúp để sửa · phím Delete để xóa')
+        if list_height:
+            self.list.setFixedHeight(list_height)
+        lay.addWidget(self.list, 1)
+        row = QHBoxLayout()
+        self.input = QLineEdit()
+        self.input.setPlaceholderText('Thêm một việc nhỏ…')
+        self.input.returnPressed.connect(self.add_task)
+        add = QPushButton('+ Thêm')
+        add.setObjectName('primaryButton')
+        add.clicked.connect(self.add_task)
+        dele = QPushButton('🗑')
+        dele.setObjectName('softButton')
+        dele.setToolTip('Xóa việc đang chọn')
+        dele.setFixedWidth(42)
+        dele.clicked.connect(self.delete_selected)
+        row.addWidget(self.input, 1)
+        row.addWidget(add)
+        row.addWidget(dele)
+        lay.addLayout(row)
+        self.progress = QLabel('')
+        self.progress.setObjectName('muted')
+        lay.addWidget(self.progress)
+        sc = QShortcut(QKeySequence(Qt.Key_Delete), self.list)
+        sc.setContext(Qt.WidgetShortcut)
+        sc.activated.connect(self.delete_selected)
+        self.list.itemChanged.connect(self._item_changed)
+        store.tasksChanged.connect(self._external)
+        self._populate()
+
+    def _make_item(self, text, done):
+        it = QListWidgetItem(text)
+        it.setFlags(it.flags() | Qt.ItemIsUserCheckable | Qt.ItemIsEditable)
+        it.setCheckState(Qt.Checked if done else Qt.Unchecked)
+        return it
+
+    def _populate(self):
+        self._busy = True
+        self.list.clear()
+        for t in self.store.data['tasks']:
+            self.list.addItem(self._make_item(t['text'], t['done']))
+        self._busy = False
+        self._update_progress()
+
+    def _collect(self):
+        return [{'text': self.list.item(i).text(), 'done': self.list.item(i).checkState() == Qt.Checked}
+                for i in range(self.list.count())]
+
+    def _commit(self):
+        self.store.set_tasks(self._collect(), self)
+        self._update_progress()
+
+    def _item_changed(self, item):
+        if self._busy:
+            return
+        if not item.text().strip():
+            self._busy = True
+            self.list.takeItem(self.list.row(item))
+            self._busy = False
+        self._commit()
+
+    def _external(self, origin):
+        if origin is not self:
+            self._populate()
+
+    def add_task(self):
+        text = self.input.text().strip()
+        if not text:
+            return
+        self._busy = True
+        self.list.addItem(self._make_item(text, False))
+        self._busy = False
+        self.input.clear()
+        self._commit()
+
+    def delete_selected(self):
+        rows = sorted((self.list.row(i) for i in self.list.selectedItems()), reverse=True)
+        if not rows:
+            return
+        self._busy = True
+        for r in rows:
+            self.list.takeItem(r)
+        self._busy = False
+        self._commit()
+
+    def _update_progress(self):
+        total = self.list.count()
+        done = sum(1 for i in range(total) if self.list.item(i).checkState() == Qt.Checked)
+        pct = round(done * 100 / total) if total else 0
+        self.progress.setText(f'{done}/{total} việc đã hoàn thành  ·  {pct}%')
+
+
+# ------------------------------------------------------------ Widget nổi
+class DragBar(QWidget):
+    def __init__(self, win, title):
+        super().__init__()
+        self.win = win
+        self._off = None
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        t = QLabel(title)
+        t.setObjectName('floatTitle')
+        lay.addWidget(t)
+        lay.addStretch()
+        close = QPushButton('×')
+        close.setObjectName('closeButton')
+        close.setFixedSize(24, 24)
+        close.setToolTip('Ẩn widget')
+        close.setCursor(Qt.ArrowCursor)
+        close.clicked.connect(win.hide_by_user)
+        lay.addWidget(close)
+        self.setCursor(Qt.SizeAllCursor)
+        self.setToolTip('Kéo để di chuyển widget')
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.LeftButton:
+            self._off = e.globalPosition().toPoint() - self.win.frameGeometry().topLeft()
+            e.accept()
+
+    def mouseMoveEvent(self, e):
+        if self._off is not None and (e.buttons() & Qt.LeftButton):
+            self.win.move(e.globalPosition().toPoint() - self._off)
+
+    def mouseReleaseEvent(self, e):
+        if self._off is not None:
+            self._off = None
+            self.win.moved.emit(self.win.key)
+
+
+class FloatingWidget(QWidget):
+    moved = Signal(str)
+    closedByUser = Signal(str)
+
+    def __init__(self, key, title):
+        super().__init__(None)
+        self.key = key
+        self.setWindowTitle('Cantaloupe · ' + title)
+        self.setWindowFlags(Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        self.setFixedWidth(WIDGET_WIDTH)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(10, 8, 10, 14)
+        self.card = QFrame()
+        self.card.setObjectName('floatCard')
+        shadow = QGraphicsDropShadowEffect(self.card)
+        shadow.setBlurRadius(22)
+        shadow.setOffset(0, 4)
+        shadow.setColor(QColor(60, 90, 50, 70))
+        self.card.setGraphicsEffect(shadow)
+        self.body = QVBoxLayout(self.card)
+        self.body.setContentsMargins(14, 10, 14, 14)
+        self.body.setSpacing(8)
+        self.body.addWidget(DragBar(self, title))
+        outer.addWidget(self.card)
+
+    def hide_by_user(self):
+        self.hide()
+        self.closedByUser.emit(self.key)
+
+    def tick(self):
+        pass
+
+    def on_weather(self, info):
+        pass
+
+    def on_metrics(self, info):
+        pass
+
+    def new_day(self):
+        pass
+
+
+class ClockFloat(FloatingWidget):
+    def __init__(self, ctl):
+        super().__init__('clock', 'ĐỒNG HỒ CANTALOUPE')
+        self.time = QLabel('--:--:--')
+        self.time.setObjectName('floatMain')
+        self.date = QLabel('')
+        self.date.setObjectName('floatSub')
+        self.date.setWordWrap(True)
+        self.body.addWidget(self.time)
+        self.body.addWidget(self.date)
+        self.tick()
+
+    def tick(self):
+        now = datetime.now()
+        self.time.setText(now.strftime('%H:%M:%S'))
+        self.date.setText('Dương lịch: ' + vi_date(now) + '\nÂm lịch: ' + lunar_date(now.date()))
+
+
+class WeatherFloat(FloatingWidget):
+    def __init__(self, ctl):
+        super().__init__('weather', 'THỜI TIẾT')
+        self.ctl = ctl
+        row = QHBoxLayout()
+        self.temp = QLabel('…')
+        self.temp.setObjectName('floatMain')
+        self.icon = QLabel('🌤️')
+        self.icon.setObjectName('weatherIconSmall')
+        row.addWidget(self.temp)
+        row.addStretch()
+        row.addWidget(self.icon)
+        self.body.addLayout(row)
+        self.desc = QLabel('')
+        self.desc.setObjectName('floatSub')
+        self.desc.setWordWrap(True)
+        self.city = QLabel('')
+        self.city.setObjectName('floatSub')
+        self.body.addWidget(self.desc)
+        self.body.addWidget(self.city)
+        self.on_weather(ctl.weather.latest)
+
+    def on_weather(self, info):
+        self.temp.setText(info['temp'])
+        self.icon.setText(info.get('icon', ''))
+        self.desc.setText(f"{info['desc']}  ·  {info['detail']}")
+        self.city.setText('📍 ' + self.ctl.store.data.get('city', ''))
+
+
+class SystemFloat(FloatingWidget):
+    def __init__(self, ctl):
+        super().__init__('system', 'SỨC KHỎE MÁY TÍNH')
+        self.cpu = MetricRow('CPU')
+        self.ram = MetricRow('RAM')
+        self.disk = MetricRow('Ổ ĐĨA')
+        for r in (self.cpu, self.ram, self.disk):
+            self.body.addWidget(r)
+        self.on_metrics(ctl.metrics.latest)
+
+    def on_metrics(self, info):
+        apply_metrics(info, self.cpu, self.ram, self.disk)
+
+
+class CalendarFloat(FloatingWidget):
+    def __init__(self, ctl):
+        super().__init__('calendar', 'LỊCH')
+        self.cal = make_calendar(ctl.store, self)
+        self.cal.setFixedHeight(230)
+        self.body.addWidget(self.cal)
+
+    def new_day(self):
+        self.cal.setSelectedDate(QDate.currentDate())
+
+
+class TasksFloat(FloatingWidget):
+    def __init__(self, ctl):
+        super().__init__('tasks', 'VIỆC HÔM NAY')
+        self.panel = TasksPanel(ctl.store, list_height=150)
+        self.body.addWidget(self.panel)
+
+
+class NoteFloat(FloatingWidget):
+    def __init__(self, ctl):
+        super().__init__('note', 'GHI CHÚ NHANH')
+        self.panel = NotePanel(ctl.store, min_height=160)
+        self.panel.edit.setFixedHeight(170)
+        self.body.addWidget(self.panel)
+
+
+def _refresh_note_marks(cal, store):
+    from PySide6.QtGui import QTextCharFormat, QBrush
+    fmt = QTextCharFormat(); fmt.setForeground(QBrush(QColor('#2f7d32'))); fmt.setFontWeight(QFont.Bold)
+    for key in store.data.get('daily_notes', {}):
+        try:
+            y,m,d = map(int, key.split('-')); cal.setDateTextFormat(QDate(y,m,d), fmt)
+        except Exception: pass
+
+def _edit_calendar_note(parent, cal, store, date):
+    key = date.toString('yyyy-MM-dd')
+    old = store.get_daily_note(key)
+    value, ok = QInputDialog.getMultiLineText(parent, 'Ghi chú công việc', f'Ghi chú ngày {date.toString("dd/MM/yyyy")}:', old)
+    if ok:
+        store.set_daily_note(key, value)
+        _refresh_note_marks(cal, store)
+
+def make_calendar(store=None, parent=None):
+    cal = QCalendarWidget()
+    cal.setLocale(QLocale(QLocale.Language.Vietnamese, QLocale.Country.Vietnam))
+    cal.setGridVisible(False)
+    cal.setFirstDayOfWeek(Qt.Monday)
+    cal.setVerticalHeaderFormat(QCalendarWidget.VerticalHeaderFormat.NoVerticalHeader)
+    cal.setHorizontalHeaderFormat(QCalendarWidget.HorizontalHeaderFormat.ShortDayNames)
+    cal.setSelectedDate(QDate.currentDate())
+    if store is not None:
+        _refresh_note_marks(cal, store)
+        cal.clicked.connect(lambda date: _edit_calendar_note(parent, cal, store, date))
+        cal.currentPageChanged.connect(lambda *_: _refresh_note_marks(cal, store))
+    return cal
+
+
+def apply_metrics(info, cpu_row, ram_row, disk_row, extra_label=None):
+    if not info.get('ok'):
+        for r in (cpu_row, ram_row, disk_row):
+            r.set(None)
+        if extra_label is not None:
+            extra_label.setText('')
+        return
+    cpu_row.set(info['cpu'])
+    ram_row.set(info['ram'], f"{info['ram']:.0f}%  ·  {info['ram_used']:.1f}/{info['ram_total']:.0f} GB")
+    disk_row.name.setText(f"Ổ ĐĨA {info['disk_name']}")
+    disk_row.set(info['disk'], f"{info['disk']:.0f}%  ·  còn {info['disk_free']:.0f} GB")
+    if extra_label is not None:
+        others = info.get('others') or []
+        extra_label.setText('Ổ khác:  ' + '   '.join(f'{n} {p:.0f}%' for n, p in others) if others else '')
+
+
+# ---------------------------------------------------------- Dashboard
+class CantaloupeWindow(QMainWindow):
+    def __init__(self, ctl):
+        super().__init__()
+        self.ctl = ctl
+        store = ctl.store
+        self._msg_index = -1
+        self.setWindowTitle('Cantaloupe App · Matcha Edition')
+        self.setWindowIcon(ctl.icon)
+        scr = QGuiApplication.primaryScreen().availableGeometry()
+        self.resize(min(1380, scr.width() - 60), min(900, scr.height() - 60))
+        self.setMinimumSize(820, 520)
+
+        scroll = QScrollArea()
+        scroll.setObjectName('scroll')
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        root = QWidget()
+        root.setObjectName('root')
+        root.setMinimumSize(1000, 800)
+        scroll.setWidget(root)
+        self.setCentralWidget(scroll)
+        outer = QVBoxLayout(root)
+        outer.setContentsMargins(25, 20, 25, 22)
+        outer.setSpacing(16)
+
+        top = QHBoxLayout()
+        brand = QLabel('🍈  CANTALOUPE')
+        brand.setObjectName('brand')
+        top.addWidget(brand)
+        edition = QLabel('DESKTOP  /  MATCHA EDITION')
+        edition.setObjectName('eyebrow')
+        top.addWidget(edition)
+        top.addStretch()
+        self.today_label = QLabel()
+        self.today_label.setObjectName('topDate')
+        top.addWidget(self.today_label)
+        self.widgets_button = QPushButton('◈  Widget Desktop')
+        self.widgets_button.setObjectName('softButton')
+        self.widgets_button.clicked.connect(ctl.toggle_all_widgets)
+        top.addWidget(self.widgets_button)
+        hide_btn = QPushButton('Ẩn Dashboard')
+        hide_btn.setObjectName('softButton')
+        hide_btn.setToolTip('Ẩn Dashboard, các widget vẫn chạy')
+        hide_btn.clicked.connect(ctl.hide_dashboard)
+        top.addWidget(hide_btn)
+        outer.addLayout(top)
+
+        hero = QHBoxLayout()
+        hero.setSpacing(16)
+        clock = Card('MỘT NGÀY THẬT DỊU DÀNG', 'YOUR LITTLE HAPPY PLACE')
+        clock.setFixedHeight(225)
+        self.clock_label = QLabel('--:--:--')
+        self.clock_label.setObjectName('clock')
+        self.date_label = QLabel('')
+        self.date_label.setObjectName('heroDate')
+        sub = QLabel('Hít thở thật sâu. Hôm nay mình lại làm tốt nhé!')
+        sub.setObjectName('muted')
+        clock.body.addWidget(self.clock_label)
+        clock.body.addWidget(self.date_label)
+        clock.body.addWidget(sub)
+        hero.addWidget(clock, 6)
+
+        mascot = Card('GÓC NHỎ CANTALOUPE', 'CHẠM VÀO HÌNH ĐỂ ĐỔI LỜI NHẮN')
+        mascot.setFixedHeight(225)
+        mrow = QHBoxLayout()
+        self.bubble = QLabel(greeting())
+        self.bubble.setObjectName('bubble')
+        self.bubble.setWordWrap(True)
+        self.bubble.setAlignment(Qt.AlignVCenter | Qt.AlignLeft)
+        self.cat = ClickLabel()
+        self.cat.setCursor(Qt.PointingHandCursor)
+        if not ctl.cat.isNull():
+            self.cat.setPixmap(ctl.cat.scaled(160, 160, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        self.cat.setFixedSize(165, 165)
+        self.cat.clicked.connect(self.next_message)
+        mrow.addWidget(self.bubble, 1)
+        mrow.addWidget(self.cat)
+        mascot.body.addLayout(mrow, 1)
+        hero.addWidget(mascot, 5)
+        outer.addLayout(hero)
+
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(16)
+        grid.setVerticalSpacing(16)
+        outer.addLayout(grid, 1)
+
+        self.weather_card = Card('THỜI TIẾT', store.data['city'].upper())
+        self.weather_card.setMinimumHeight(215)
+        wrow = QHBoxLayout()
+        self.weather_temp = QLabel('…')
+        self.weather_temp.setObjectName('weatherTemp')
+        self.weather_icon = QLabel('🌤️')
+        self.weather_icon.setObjectName('weatherIcon')
+        wrow.addWidget(self.weather_temp)
+        wrow.addStretch()
+        wrow.addWidget(self.weather_icon)
+        self.weather_card.body.addLayout(wrow)
+        self.weather_desc = QLabel('')
+        self.weather_desc.setObjectName('bodyText')
+        self.weather_detail = QLabel('')
+        self.weather_detail.setObjectName('muted')
+        self.weather_card.body.addWidget(self.weather_desc)
+        self.weather_card.body.addWidget(self.weather_detail)
+        city_btn = QPushButton('Đổi thành phố')
+        city_btn.setObjectName('softButton')
+        city_btn.clicked.connect(self.change_city)
+        self.weather_card.body.addWidget(city_btn, 0, Qt.AlignLeft)
+        grid.addWidget(self.weather_card, 0, 0)
+
+        self.system_card = Card('SỨC KHỎE MÁY TÍNH', 'LIVE MONITOR')
+        self.cpu_row = MetricRow('CPU')
+        self.ram_row = MetricRow('RAM')
+        self.disk_row = MetricRow('Ổ ĐĨA')
+        self.disk_extra = QLabel('')
+        self.disk_extra.setObjectName('muted')
+        for w in (self.cpu_row, self.ram_row, self.disk_row, self.disk_extra):
+            self.system_card.body.addWidget(w)
+        self.system_card.body.addStretch()
+        grid.addWidget(self.system_card, 0, 1)
+
+        cal_card = Card('LỊCH CỦA MÌNH', 'CHỌN NGÀY BẤT KỲ')
+        self.calendar = make_calendar(self.ctl.store, self)
+        cal_card.body.addWidget(self.calendar)
+        grid.addWidget(cal_card, 0, 2, 2, 1)
+
+        note_card = Card('GHI CHÚ NHANH', 'TỰ ĐỘNG LƯU')
+        self.note_panel = NotePanel(store, min_height=120)
+        note_card.body.addWidget(self.note_panel, 1)
+        grid.addWidget(note_card, 1, 0)
+
+        task_card = Card('VIỆC HÔM NAY', 'TỪNG BƯỚC MỘT')
+        self.tasks_panel = TasksPanel(store)
+        task_card.body.addWidget(self.tasks_panel, 1)
+        grid.addWidget(task_card, 1, 1)
+
+        grid.setColumnStretch(0, 10)
+        grid.setColumnStretch(1, 10)
+        grid.setColumnStretch(2, 11)
+        grid.setRowStretch(0, 1)
+        grid.setRowStretch(1, 1)
+
+        footer = QHBoxLayout()
+        footer.addWidget(QLabel('🌱  Chậm một chút cũng không sao.'))
+        footer.addStretch()
+        self.autostart_box = QCheckBox('Khởi động cùng Windows')
+        self.autostart_box.clicked.connect(ctl.change_autostart)
+        footer.addWidget(self.autostart_box)
+        footer.addSpacing(18)
+        footer.addWidget(QLabel(f'CANTALOUPE APP {VERSION}  ·  MADE WITH CARE'))
+        outer.addLayout(footer)
+
+        self.msg_timer = QTimer(self)
+        self.msg_timer.timeout.connect(self.next_message)
+        self.msg_timer.start(40 * 1000)
+        self.on_weather(ctl.weather.latest)
+        self.on_metrics(ctl.metrics.latest)
+        self.tick()
+
+    def next_message(self):
+        idx = random.randrange(len(MESSAGES))
+        if idx == self._msg_index:
+            idx = (idx + 1) % len(MESSAGES)
+        self._msg_index = idx
+        self.bubble.setText(MESSAGES[idx])
+
+    def tick(self):
+        now = datetime.now()
+        self.clock_label.setText(now.strftime('%H:%M:%S'))
+        self.date_label.setText('Dương lịch: ' + vi_date(now) + '\nÂm lịch: ' + lunar_date(now.date()))
+        self.today_label.setText(now.strftime('%d.%m.%Y'))
+
+    def new_day(self):
+        self.calendar.setSelectedDate(QDate.currentDate())
+
+    def on_weather(self, info):
+        self.weather_temp.setText(info['temp'])
+        self.weather_icon.setText(info.get('icon', ''))
+        self.weather_desc.setText(info['desc'])
+        self.weather_detail.setText(info['detail'])
+        self.weather_card.title_label.setText('THỜI TIẾT  ·  ' + self.ctl.store.data['city'].upper())
+
+    def on_metrics(self, info):
+        apply_metrics(info, self.cpu_row, self.ram_row, self.disk_row, self.disk_extra)
+
+    def change_city(self):
+        city, ok = QInputDialog.getText(self, 'Địa điểm thời tiết', 'Nhập tên thành phố:',
+                                        text=self.ctl.store.data['city'])
+        if ok and city.strip():
+            self.ctl.store.data['city'] = city.strip()
+            self.ctl.store.queue_save()
+            self.ctl.weather.refresh()
+            self.on_weather(self.ctl.weather.latest)
+            for w in self.ctl.widgets.values():
+                w.on_weather(self.ctl.weather.latest)
+
+    def closeEvent(self, event):
+        saving = False
+        try:
+            saving = QGuiApplication.isSavingSession()
+        except Exception:
+            pass
+        ctl = self.ctl
+        if ctl.quitting or saving:
+            ctl.store.flush()
+            event.accept()
+            return
+        if ctl.tray is not None and ctl.tray.isVisible():
+            self.hide()
+            if not ctl.store.data.get('tray_hint'):
+                ctl.store.data['tray_hint'] = True
+                ctl.store.queue_save()
+                ctl.tray.showMessage('Cantaloupe App vẫn đang chạy', 'Cậu có thể mở lại từ biểu tượng ở khay hệ thống.',
+                                     QSystemTrayIcon.MessageIcon.Information, 3000)
+            event.ignore()
+            return
+        event.accept()
+        QTimer.singleShot(0, ctl.quit_cantaloupe)
+
+
+# ---------------------------------------------------------- Điều phối
+class Controller(QObject):
+    WIDGET_CLASSES = [('clock', ClockFloat), ('weather', WeatherFloat), ('system', SystemFloat),
+                      ('calendar', CalendarFloat), ('tasks', TasksFloat), ('note', NoteFloat)]
+    WIDGET_TITLES = {'clock': 'Đồng hồ', 'weather': 'Thời tiết', 'system': 'CPU · RAM · Ổ đĩa',
+                     'calendar': 'Lịch', 'tasks': 'Việc hôm nay', 'note': 'Ghi chú nhanh'}
+
+    def __init__(self, server=None, hidden_start=False):
+        super().__init__()
+        self.quitting = False
+        self.tray = None
+        self.server = server
+        self.store = Store()
+        self.metrics = Metrics()
+        self.weather = WeatherService(self.store)
+        self.cat = QPixmap(str(resource_path('assets/cantaloupe.png')))
+        self.icon = QIcon(self.cat) if not self.cat.isNull() else QIcon()
+        self.window = CantaloupeWindow(self)
+        self.widgets = {}
+        for key, cls in self.WIDGET_CLASSES:
+            w = cls(self)
+            w.moved.connect(self.save_position)
+            w.closedByUser.connect(lambda k: self.set_widget_visible(k, False))
+            self.widgets[key] = w
+        self.metrics.updated.connect(self.on_metrics)
+        self.weather.updated.connect(self.on_weather)
+        if server is not None:
+            server.newConnection.connect(self._on_connection)
+        self._last_day = datetime.now().date()
+        self.clock = QTimer(self)
+        self.clock.timeout.connect(self.tick)
+        self.clock.start(1000)
+        self._build_tray()
+        for key in self.widgets:
+            if self.store.data['widgets'].get(key, {}).get('visible'):
+                self.set_widget_visible(key, True)
+        self.weather.refresh()
+        if not (hidden_start and self.tray is not None):
+            self.show_dashboard()
+        self.sync_ui()
+
+    # --- cập nhật định kỳ
+    def tick(self):
+        if self.window.isVisible():
+            self.window.tick()
+        for w in self.widgets.values():
+            if w.isVisible():
+                w.tick()
+        today = datetime.now().date()
+        if today != self._last_day:
+            self._last_day = today
+            self.window.new_day()
+            for w in self.widgets.values():
+                w.new_day()
+
+    def on_metrics(self, info):
+        self.window.on_metrics(info)
+        for w in self.widgets.values():
+            w.on_metrics(info)
+
+    def on_weather(self, info):
+        self.window.on_weather(info)
+        for w in self.widgets.values():
+            w.on_weather(info)
+
+    # --- Dashboard
+    def show_dashboard(self):
+        self.window.show()
+        self.window.showNormal()
+        self.window.raise_()
+        self.window.activateWindow()
+
+    def hide_dashboard(self):
+        self.window.hide()
+
+    def toggle_dashboard(self):
+        if self.window.isVisible():
+            self.hide_dashboard()
+        else:
+            self.show_dashboard()
+
+    def _on_connection(self):
+        conn = self.server.nextPendingConnection()
+        if conn is not None:
+            conn.disconnectFromServer()
+        self.show_dashboard()
+
+    # --- Widget
+    def _clamp(self, x, y):
+        for scr in QGuiApplication.screens():
+            if scr.availableGeometry().contains(QPoint(x + 40, y + 20)):
+                return x, y
+        return None
+
+    def default_positions(self):
+        scr = QGuiApplication.primaryScreen().availableGeometry()
+        col_x = [scr.right() - WIDGET_WIDTH - 12, scr.right() - 2 * WIDGET_WIDTH - 24]
+        cols = [['clock', 'weather', 'system'], ['calendar', 'tasks', 'note']]
+        pos = {}
+        for ci, keys in enumerate(cols):
+            y = scr.top() + 12
+            for k in keys:
+                w = self.widgets[k]
+                w.adjustSize()
+                pos[k] = (max(scr.left(), col_x[ci]), y)
+                y += w.sizeHint().height() + 2
+        return pos
+
+    def set_widget_visible(self, key, visible):
+        w = self.widgets[key]
+        if visible:
+            st = self.store.data['widgets'].get(key, {})
+            place = None
+            if 'x' in st and 'y' in st:
+                place = self._clamp(int(st['x']), int(st['y']))
+            if place is None:
+                place = self.default_positions()[key]
+            w.move(*place)
+            w.tick()
+            w.show()
+            w.raise_()
+            self.store.set_widget(key, visible=True, x=w.x(), y=w.y())
+        else:
+            w.hide()
+            self.store.set_widget(key, visible=False)
+        self.sync_ui()
+
+    def save_position(self, key):
+        w = self.widgets[key]
+        self.store.set_widget(key, x=w.x(), y=w.y())
+
+    def show_all_widgets(self):
+        for key in self.widgets:
+            self.set_widget_visible(key, True)
+
+    def hide_all_widgets(self):
+        for key in self.widgets:
+            self.set_widget_visible(key, False)
+
+    def toggle_all_widgets(self):
+        if any(w.isVisible() for w in self.widgets.values()):
+            self.hide_all_widgets()
+        else:
+            self.show_all_widgets()
+
+    # --- Khay hệ thống
+    def _build_tray(self):
+        if not QSystemTrayIcon.isSystemTrayAvailable():
+            return
+        self.tray = QSystemTrayIcon(self.icon, self)
+        self.tray.setToolTip('Cantaloupe App · Matcha Edition')
+        m = QMenu()
+        self.tray_menu = m
+        self.act_show = QAction('Mở Dashboard', m)
+        self.act_show.triggered.connect(lambda *_: self.show_dashboard())
+        self.act_hide = QAction('Ẩn Dashboard', m)
+        self.act_hide.triggered.connect(lambda *_: self.hide_dashboard())
+        sub = QMenu('Widget trên Desktop', m)
+        self.widget_actions = {}
+        for key, title in self.WIDGET_TITLES.items():
+            a = QAction(title, sub)
+            a.setCheckable(True)
+            a.triggered.connect(lambda checked, k=key: self.set_widget_visible(k, bool(checked)))
+            sub.addAction(a)
+            self.widget_actions[key] = a
+        sub.addSeparator()
+        on = QAction('Hiện tất cả', sub)
+        on.triggered.connect(lambda *_: self.show_all_widgets())
+        off = QAction('Ẩn tất cả', sub)
+        off.triggered.connect(lambda *_: self.hide_all_widgets())
+        sub.addAction(on)
+        sub.addAction(off)
+        self.act_autostart = QAction('Khởi động cùng Windows', m)
+        self.act_autostart.setCheckable(True)
+        self.act_autostart.triggered.connect(lambda checked: self.change_autostart(bool(checked)))
+        quit_a = QAction('Thoát Cantaloupe App', m)
+        quit_a.triggered.connect(lambda *_: self.quit_cantaloupe())
+        for a in (self.act_show, self.act_hide):
+            m.addAction(a)
+        m.addMenu(sub)
+        m.addSeparator()
+        m.addAction(self.act_autostart)
+        m.addSeparator()
+        m.addAction(quit_a)
+        m.aboutToShow.connect(self.sync_ui)
+        self.tray.setContextMenu(m)
+        self.tray.activated.connect(self._tray_activated)
+        self.tray.show()
+
+    def _tray_activated(self, reason):
+        if reason in (QSystemTrayIcon.ActivationReason.Trigger, QSystemTrayIcon.ActivationReason.DoubleClick):
+            self.toggle_dashboard()
+
+    # --- Khởi động cùng Windows
+    def change_autostart(self, on):
+        if not write_autostart(bool(on)):
+            QMessageBox.information(None, 'Khởi động cùng Windows',
+                                    'Tùy chọn này chỉ hoạt động trên bản đã cài đặt (Cantaloupe_Setup.exe) trong Windows.')
+        self.sync_ui()
+
+    def sync_ui(self):
+        any_visible = any(w.isVisible() for w in self.widgets.values())
+        self.window.widgets_button.setText('◈  Ẩn Widget' if any_visible else '◈  Widget Desktop')
+        auto = autostart_enabled()
+        self.window.autostart_box.setChecked(auto)
+        if self.tray is not None:
+            for key, a in self.widget_actions.items():
+                a.setChecked(self.widgets[key].isVisible())
+            self.act_autostart.setChecked(auto)
+
+    def quit_cantaloupe(self):
+        self.quitting = True
+        self.store.flush()
+        if self.tray is not None:
+            self.tray.hide()
+        QApplication.quit()
+
+
+# ------------------------------------------------------------ Giao diện
+STYLE = '''
+QMainWindow { background: #edf5e5; }
+QScrollArea#scroll { border: none; background: #edf5e5; }
+QWidget#root { background: qlineargradient(x1:0,y1:0,x2:1,y2:1, stop:0 #eff7e8, stop:0.55 #e2f0d8, stop:1 #f8f5e8); color: #294b2c; font-family: 'Segoe UI'; font-size: 13px; }
+QFrame#card { background: rgba(255,255,248,238); border: 1px solid #d5e6c7; border-radius: 22px; }
+QLabel#brand { color: #315b35; font-size: 25px; font-weight: 800; letter-spacing: 2px; }
+QLabel#eyebrow { color: #8ba77d; font-size: 10px; font-weight: 700; letter-spacing: 2px; padding-top: 8px; }
+QLabel#topDate { background: #dcebcf; color: #476b42; border-radius: 12px; padding: 9px 15px; font-weight: 700; }
+QLabel#cardTitle { color: #476d40; font-size: 13px; font-weight: 800; letter-spacing: 1px; }
+QLabel#muted { color: #8b9d7e; font-size: 11px; }
+QLabel#clock { color: #315d35; font-size: 66px; font-weight: 800; letter-spacing: 1px; }
+QLabel#heroDate { color: #5c7c50; font-size: 17px; font-weight: 600; }
+QLabel#bubble { background: #fffef7; border: 1px solid #d5e6c7; border-radius: 18px; padding: 14px; color: #476d40; font-size: 14px; font-weight: 600; }
+QLabel#weatherTemp { color: #315d35; font-size: 47px; font-weight: 800; }
+QLabel#weatherIcon { font-size: 48px; }
+QLabel#weatherIconSmall { font-size: 30px; }
+QLabel#bodyText { color: #55744b; font-size: 15px; font-weight: 700; }
+QLabel#metricName { color: #78916c; font-size: 12px; font-weight: 700; }
+QLabel#metricValue { color: #416b3d; font-size: 13px; font-weight: 800; }
+QCheckBox { color: #52764a; font-weight: 700; spacing: 8px; }
+QProgressBar { background: #e5eddc; border: none; border-radius: 4px; }
+QProgressBar::chunk { background: #8fbd72; border-radius: 4px; }
+QTextEdit, QListWidget, QLineEdit { background: #f7faef; border: 1px solid #e0ebd4; border-radius: 13px; padding: 10px; color: #36583a; selection-background-color: #b6d59b; }
+QTextEdit { font-size: 14px; }
+QListWidget { padding: 7px; }
+QListWidget::item { padding: 8px 6px; border-bottom: 1px solid #e8efdf; }
+QListWidget::item:selected { background: #e4efd9; color: #315d35; border-radius: 7px; }
+QCalendarWidget QWidget { alternate-background-color: #f5f8ed; color: #496b42; }
+QCalendarWidget QToolButton { color: #456b3e; background: #e7f0dc; border: none; border-radius: 8px; padding: 7px; font-weight: 700; }
+QCalendarWidget QMenu { background: #fffef7; }
+QCalendarWidget QSpinBox { background: #f4f8ec; color: #456b3e; border: 1px solid #dce8d1; border-radius: 6px; padding: 4px; }
+QCalendarWidget QAbstractItemView:enabled { color: #456b3e; background: #fffef8; selection-background-color: #9fc77f; selection-color: #234526; }
+QPushButton { background: #86b66c; color: #fffef7; border: none; border-radius: 10px; padding: 9px 14px; font-weight: 700; }
+QPushButton:hover { background: #719f5b; }
+QPushButton#softButton { background: #e5efd9; color: #52764a; }
+QPushButton#softButton:hover { background: #d8e8c9; }
+QLineEdit { padding: 9px 11px; }
+QFrame#floatCard { background: rgba(255,255,248,246); border: 1px solid #cfe2c1; border-radius: 20px; }
+QLabel#floatTitle { color: #78966a; font-size: 11px; font-weight: 800; letter-spacing: 1px; }
+QLabel#floatMain { color: #315d35; font-size: 30px; font-weight: 800; }
+QLabel#floatSub { color: #78916c; font-size: 12px; }
+QPushButton#closeButton { background: #e5efd9; color: #52764a; border-radius: 12px; padding: 0px; font-size: 15px; }
+QPushButton#closeButton:hover { background: #f1c9c3; color: #8a4a42; }
+'''
+
+
+# ------------------------------------------------------- Tự kiểm thử (CI)
+def run_selftest(ctl, out_dir):
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    results = []
+
+    def check(name, cond, extra=''):
+        results.append(f"{'PASS' if cond else 'FAIL'}  {name} {extra}".rstrip())
+        return bool(cond)
+
+    def pump(ms):
+        end = time.time() + ms / 1000.0
+        while time.time() < end:
+            QApplication.processEvents()
+            time.sleep(0.01)
+
+    try:
+        ctl.show_dashboard()
+        pump(1500)
+        info = ctl.metrics.latest
+        check('CPU/RAM/ổ đĩa có dữ liệu thật', info.get('ok') and 0 <= info['cpu'] <= 100 and info['disk_total'] > 0,
+              f"cpu={info.get('cpu')} ram={info.get('ram')} disk={info.get('disk')}")
+        win = ctl.window
+        win.note_panel.edit.setPlainText('Ghi chú kiểm thử: tiếng Việt có dấu')
+        win.tasks_panel.input.setText('Việc kiểm thử')
+        win.tasks_panel.add_task()
+        win.tasks_panel.list.item(0).setCheckState(Qt.Checked)
+        pump(800)
+        ctl.show_all_widgets()
+        pump(1200)
+        check('Tất cả widget hiển thị', all(w.isVisible() for w in ctl.widgets.values()))
+        check('Widget Ghi chú đồng bộ với Dashboard',
+              ctl.widgets['note'].panel.edit.toPlainText() == 'Ghi chú kiểm thử: tiếng Việt có dấu')
+        check('Widget Việc hôm nay đồng bộ với Dashboard',
+              ctl.widgets['tasks'].panel.list.count() == win.tasks_panel.list.count())
+        clock = ctl.widgets['clock']
+        clock.move(140, 160)
+        clock.moved.emit('clock')
+        ctl.hide_dashboard()
+        pump(1200)
+        check('Ẩn Dashboard không làm mất widget', all(w.isVisible() for w in ctl.widgets.values()))
+        check('Đồng hồ widget vẫn chạy khi ẩn Dashboard', len(clock.time.text()) == 8, clock.time.text())
+        ctl.show_dashboard()
+        pump(500)
+        try:
+            for key, w in ctl.widgets.items():
+                w.grab().save(str(out / f'widget_{key}.png'))
+            win.grab().save(str(out / 'dashboard.png'))
+            QGuiApplication.primaryScreen().grabWindow(0).save(str(out / 'desktop.png'))
+        except Exception as e:
+            results.append(f'INFO  chụp ảnh lỗi: {e}')
+        ctl.store.set_daily_note('2026-12-08', 'Ghi chú riêng ngày kiểm thử')
+        ctl.store.queue_save()
+        ctl.store.flush()
+        again = Store()
+        check('Ghi chú theo ngày được lưu và đọc lại', again.get_daily_note('2026-12-08') == 'Ghi chú riêng ngày kiểm thử')
+        again.set_daily_note('2026-12-08', '')
+        again.flush()
+        check('Xóa ghi chú ngày loại bỏ dữ liệu', '2026-12-08' not in again.data['daily_notes'])
+        check('Ghi chú được lưu và đọc lại', again.data['note'] == 'Ghi chú kiểm thử: tiếng Việt có dấu')
+        check('To-do được lưu và đọc lại',
+              any(t['text'] == 'Việc kiểm thử' for t in again.data['tasks']) and again.data['tasks'][0]['done'])
+        st = again.data['widgets'].get('clock', {})
+        check('Vị trí và trạng thái widget được lưu', st.get('x') == clock.x() and st.get('y') == clock.y() and st.get('visible'))
+        if sys.platform == 'win32' and getattr(sys, 'frozen', False):
+            ok_on = write_autostart(True) and autostart_enabled()
+            ok_off = write_autostart(False) and not autostart_enabled()
+            check('Bật/tắt khởi động cùng Windows (registry)', ok_on and ok_off)
+        else:
+            results.append('INFO  bỏ qua kiểm tra registry (không phải bản đóng gói Windows)')
+        pump(3000)
+        results.append(f"INFO  thời tiết: {ctl.weather.latest.get('temp')} {ctl.weather.latest.get('desc')}")
+        results.append(f"INFO  khay hệ thống khả dụng: {ctl.tray is not None}")
+    except Exception:
+        results.append('FAIL  Ngoại lệ khi chạy:\n' + traceback.format_exc())
+    (out / 'selftest_result.txt').write_text('\n'.join(results) + '\n', encoding='utf-8')
+    if ctl.tray is not None:
+        ctl.tray.hide()
+    return 1 if any(r.startswith('FAIL') for r in results) else 0
+
+
+# ---------------------------------------------------------------- main
+def acquire_single_instance():
+    sock = QLocalSocket()
+    sock.connectToServer(PIPE_NAME)
+    if sock.waitForConnected(300):
+        sock.disconnectFromServer()
+        return None, True
+    QLocalServer.removeServer(PIPE_NAME)
+    server = QLocalServer()
+    server.listen(PIPE_NAME)
+    return server, False
+
+
+def main():
+    argv = sys.argv
+    selftest = '--selftest' in argv
+    out_dir = None
+    for a in argv:
+        if a.startswith('--selftest-out='):
+            out_dir = a.split('=', 1)[1]
+    if selftest and not (os.environ.get('CANTALOUPE_DATA_DIR') or os.environ.get('MOCHI_DATA_DIR')):
+        os.environ['CANTALOUPE_DATA_DIR'] = tempfile.mkdtemp(prefix='cantaloupe_test_')
+    if sys.platform == 'win32':
+        try:
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('Cantaloupe.App.Matcha')
+        except Exception:
+            pass
+    app = QApplication(argv)
+    app.setApplicationName(APP_NAME)
+    app.setQuitOnLastWindowClosed(False)
+    app.setFont(QFont('Segoe UI', 10))
+    app.setStyleSheet(STYLE)
+    server = None
+    if not selftest:
+        server, already = acquire_single_instance()
+        if already:
+            return 0
+    ctl = Controller(server=server, hidden_start=('--autostart' in argv and not selftest))
+    app.aboutToQuit.connect(ctl.store.flush)
+    if selftest:
+        code = run_selftest(ctl, out_dir or str(data_dir() / 'selftest'))
+        os._exit(code)  # thoát cứng: tránh treo khi dọn dẹp Qt trong CI
+    return app.exec()
+
+
+if __name__ == '__main__':
+    sys.exit(main())
