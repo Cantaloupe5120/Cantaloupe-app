@@ -815,13 +815,36 @@ class NoteFloat(FloatingWidget):
         self.body.addWidget(self.panel)
 
 
+class NoteCalendar(QCalendarWidget):
+    """Calendar that marks dates containing a saved note with a melon glyph."""
+    def __init__(self, store=None, parent=None):
+        super().__init__(parent)
+        self.note_store = store
+
+    def paintCell(self, painter, rect, date):
+        super().paintCell(painter, rect, date)
+        if self.note_store is None:
+            return
+        key = date.toString('yyyy-MM-dd')
+        if not self.note_store.get_daily_note(key).strip():
+            return
+        painter.save()
+        painter.setFont(QFont('Segoe UI Emoji', 9))
+        painter.setPen(QColor('#4f8a42'))
+        marker_rect = rect.adjusted(0, 1, -3, 0)
+        painter.drawText(
+            marker_rect,
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop,
+            '🍈'
+        )
+        painter.restore()
+
+
 def _refresh_note_marks(cal, store):
-    from PySide6.QtGui import QTextCharFormat, QBrush
-    fmt = QTextCharFormat(); fmt.setForeground(QBrush(QColor('#2f7d32'))); fmt.setFontWeight(QFont.Bold)
-    for key in store.data.get('daily_notes', {}):
-        try:
-            y,m,d = map(int, key.split('-')); cal.setDateTextFormat(QDate(y,m,d), fmt)
-        except Exception: pass
+    # The custom calendar reads the store while painting each visible date.
+    # Refresh all cells after a note is added, edited, or removed.
+    cal.updateCells()
+
 
 def _edit_calendar_note(parent, cal, store, date):
     key = date.toString('yyyy-MM-dd')
@@ -831,8 +854,9 @@ def _edit_calendar_note(parent, cal, store, date):
         store.set_daily_note(key, value)
         _refresh_note_marks(cal, store)
 
+
 def make_calendar(store=None, parent=None):
-    cal = QCalendarWidget()
+    cal = NoteCalendar(store, parent)
     cal.setLocale(QLocale(QLocale.Language.Vietnamese, QLocale.Country.Vietnam))
     cal.setGridVisible(False)
     cal.setFirstDayOfWeek(Qt.Monday)
