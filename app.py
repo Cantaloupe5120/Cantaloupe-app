@@ -914,6 +914,7 @@ class CalendarFloat(FloatingWidget):
         super().__init__('calendar', 'LỊCH')
         self.cal = make_calendar(ctl.store, self)
         self.cal.setFixedHeight(230)
+        self.cal.clicked.connect(ctl.window.note_panel.set_date)
         self.body.addWidget(self.cal)
 
     def new_day(self):
@@ -1529,8 +1530,9 @@ def run_selftest(ctl, out_dir):
         ctl.show_all_widgets()
         pump(1200)
         check('Tất cả widget hiển thị', all(w.isVisible() for w in ctl.widgets.values()))
-        check('Widget Ghi chú đồng bộ với Dashboard',
-              ctl.widgets['note'].panel.edit.toPlainText() == 'Ghi chú kiểm thử: tiếng Việt có dấu')
+        check('Ghi chú nhanh Dashboard lưu theo ngày đang chọn',
+              ctl.store.get_daily_note(QDate.currentDate().toString('yyyy-MM-dd')) ==
+              'Ghi chú kiểm thử: tiếng Việt có dấu\\nViệc tuần cần tick')
         check('Widget Việc hôm nay đồng bộ với Dashboard',
               ctl.widgets['tasks'].panel.list.count() == win.tasks_panel.list.count())
         clock = ctl.widgets['clock']
