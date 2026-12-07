@@ -98,8 +98,14 @@ try {
         -Pattern '^\s*FAIL\b'
 
     if ($Failure) {
-        throw "Có kiểm thử UI thất bại. Xem $Result"
+    Write-Host "`n=== FAILED TEST DETAILS ===" -ForegroundColor Red
+
+    foreach ($Item in $Failure) {
+        Write-Host $Item.Line -ForegroundColor Red
     }
+
+    throw "Có $($Failure.Count) kiểm thử UI thất bại. Xem $Result"
+}
 
     Write-Host "`n=== CANTALOUPE UI SELF-TEST PASSED ==="
 }
