@@ -166,8 +166,10 @@ def greeting():
 
 # ------------------------------------------------- khởi động cùng Windows
 def autostart_command():
+    """Return the quoted command used by Windows Run at user logon."""
     if getattr(sys, 'frozen', False):
-        return f'"{sys.executable}" --autostart'
+        exe = str(Path(sys.executable).resolve())
+        return f'"{exe}" --autostart'
     return None
 
 
@@ -176,32 +178,47 @@ def autostart_enabled():
         return False
     try:
         import winreg
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
-            winreg.QueryValueEx(k, RUN_NAME)
-        return True
-    except OSError:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_QUERY_VALUE) as key:
+            value, value_type = winreg.QueryValueEx(key, RUN_NAME)
+        return value_type == winreg.REG_SZ and bool(str(value).strip())
+    except FileNotFoundError:
+        return False
+    except OSError as e:
+        log(f'autostart read error: {type(e).__name__}: {e}')
         return False
 
 
 def write_autostart(enabled):
+    """Create/update/delete this user's Run value and verify the result."""
     if sys.platform != 'win32':
         return False
     try:
         import winreg
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
+        access = winreg.KEY_SET_VALUE | winreg.KEY_QUERY_VALUE
+        with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, access) as key:
             if enabled:
                 cmd = autostart_command()
                 if not cmd:
+                    log('autostart enable refused: application is not frozen')
                     return False
-                winreg.SetValueEx(k, RUN_NAME, 0, winreg.REG_SZ, cmd)
+                winreg.SetValueEx(key, RUN_NAME, 0, winreg.REG_SZ, cmd)
+                actual, value_type = winreg.QueryValueEx(key, RUN_NAME)
+                success = value_type == winreg.REG_SZ and actual == cmd
             else:
                 try:
-                    winreg.DeleteValue(k, RUN_NAME)
+                    winreg.DeleteValue(key, RUN_NAME)
                 except FileNotFoundError:
                     pass
-        return True
+                try:
+                    winreg.QueryValueEx(key, RUN_NAME)
+                    success = False
+                except FileNotFoundError:
+                    success = True
+        if not success:
+            log(f'autostart verification failed (enabled={bool(enabled)})')
+        return success
     except OSError as e:
-        log(f'autostart error: {e}')
+        log(f'autostart error ({type(e).__name__}, winerror={getattr(e, "winerror", None)}): {e}')
         return False
 
 
@@ -1395,9 +1412,45 @@ def run_selftest(ctl, out_dir):
         st = again.data['widgets'].get('clock', {})
         check('Vị trí và trạng thái widget được lưu', st.get('x') == clock.x() and st.get('y') == clock.y() and st.get('visible'))
         if sys.platform == 'win32' and getattr(sys, 'frozen', False):
-            ok_on = write_autostart(True) and autostart_enabled()
-            ok_off = write_autostart(False) and not autostart_enabled()
-            check('Bật/tắt khởi động cùng Windows (registry)', ok_on and ok_off)
+            # Preserve an existing user setting: the self-test must not change
+            # whether the installed app starts with Windows.
+            import winreg
+            previous_value = None
+            previous_type = None
+            try:
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_QUERY_VALUE) as key:
+                    try:
+                        previous_value, previous_type = winreg.QueryValueEx(key, RUN_NAME)
+                    except FileNotFoundError:
+                        pass
+
+                enabled_write = write_autostart(True)
+                enabled_read = autostart_enabled()
+                disabled_write = write_autostart(False)
+                disabled_read = not autostart_enabled()
+                passed = enabled_write and enabled_read and disabled_write and disabled_read
+                check(
+                    'Bật/tắt khởi động cùng Windows (registry)',
+                    passed,
+                    f'enable_write={enabled_write}, enabled_read={enabled_read}, '
+                    f'disable_write={disabled_write}, disabled_read={disabled_read}'
+                )
+            except Exception as e:
+                check('Bật/tắt khởi động cùng Windows (registry)', False,
+                      f'{type(e).__name__}: {e}')
+                log('registry self-test exception: ' + traceback.format_exc())
+            finally:
+                try:
+                    with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as key:
+                        if previous_value is None:
+                            try:
+                                winreg.DeleteValue(key, RUN_NAME)
+                            except FileNotFoundError:
+                                pass
+                        else:
+                            winreg.SetValueEx(key, RUN_NAME, 0, previous_type, previous_value)
+                except OSError as e:
+                    log(f'could not restore previous autostart registry value: {e}')
         else:
             results.append('INFO  bỏ qua kiểm tra registry (không phải bản đóng gói Windows)')
         pump(3000)
