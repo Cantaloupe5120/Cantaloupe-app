@@ -576,7 +576,7 @@ class DateNotePanel(QWidget):
         lay.addWidget(self.edit, 1)
         self.edit.textChanged.connect(self._changed)
         self.store.dailyNotesChanged.connect(self._external)
-        self.set_date(self.date)
+        self.set_date(QDate.currentDate())
 
     def _key(self):
         return self.date.toString('yyyy-MM-dd')
