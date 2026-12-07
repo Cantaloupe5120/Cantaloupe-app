@@ -313,8 +313,13 @@ class Store(QObject):
         self.tasksChanged.emit(origin)
 
     def set_daily_note(self, date_key, text):
-        text = text.strip()
-        if text:
+        # Giữ nguyên khoảng trắng khi người dùng đang gõ (đặc biệt là dấu cách
+        # ở cuối dòng). Chỉ dùng strip() để xác định ghi chú thực sự rỗng.
+        text = str(text)
+        current = self.data.setdefault('daily_notes', {}).get(date_key, '')
+        if current == text:
+            return
+        if text.strip():
             self.data['daily_notes'][date_key] = text
         else:
             self.data['daily_notes'].pop(date_key, None)
