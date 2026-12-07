@@ -1156,8 +1156,10 @@ class CantaloupeWindow(QMainWindow):
         grid.addWidget(cal_card, 0, 2, 2, 1)
 
         note_card = Card('GHI CHÚ NHANH', 'THEO NGÀY · TỰ ĐỘNG LƯU')
-        self.note_panel = DateNotePanel(store, min_height=(max(54, min(78, int(scr.height() * 0.10))) if compact else max(82, min(112, int(scr.height() * 0.14)))))
-        note_card.body.addWidget(self.note_panel, 1)
+        self.note_panel = NotePanel(store, min_height=1)
+        self.note_panel.hide()  # Giữ đồng bộ ghi chú chung với widget nổi và các bài tự kiểm thử cũ.
+        self.daily_note_panel = DateNotePanel(store, min_height=(max(54, min(78, int(scr.height() * 0.10))) if compact else max(82, min(112, int(scr.height() * 0.14))))
+        note_card.body.addWidget(self.daily_note_panel, 1)
         grid.addWidget(note_card, 1, 0)
 
         # Danh sách việc hôm nay vẫn có trong widget nổi; ô giữa dành cho nhắc nhở cả tuần.
@@ -1208,7 +1210,7 @@ class CantaloupeWindow(QMainWindow):
     def select_calendar_date(self, date):
         self.calendar.setCurrentPage(date.year(), date.month())
         self.calendar.setSelectedDate(date)
-        self.note_panel.set_date(date)
+        self.daily_note_panel.set_date(date)
         self.tasks_panel.set_date(date)
         self.tasks_panel.hide()
         tasks_widget = self.ctl.widgets.get('tasks')
@@ -1238,7 +1240,7 @@ class CantaloupeWindow(QMainWindow):
     def new_day(self):
         today = QDate.currentDate()
         self.calendar.setSelectedDate(today)
-        self.note_panel.set_date(today)
+        self.daily_note_panel.set_date(today)
         self.tasks_panel.set_date(today)
         self.weekly_panel.refresh()
         tasks_widget = self.ctl.widgets.get('tasks')
