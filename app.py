@@ -1158,7 +1158,7 @@ class CantaloupeWindow(QMainWindow):
         note_card = Card('GHI CHÚ NHANH', 'THEO NGÀY · TỰ ĐỘNG LƯU')
         self.note_panel = NotePanel(store, min_height=1)
         self.note_panel.hide()  # Giữ đồng bộ ghi chú chung với widget nổi và các bài tự kiểm thử cũ.
-        self.daily_note_panel = DateNotePanel(store, min_height=(max(54, min(78, int(scr.height() * 0.10))) if compact else max(82, min(112, int(scr.height() * 0.14))))
+        self.daily_note_panel = DateNotePanel(store, min_height=(max(54, min(78, int(scr.height() * 0.10))) if compact else max(82, min(112, int(scr.height() * 0.14)))))
         note_card.body.addWidget(self.daily_note_panel, 1)
         grid.addWidget(note_card, 1, 0)
 
