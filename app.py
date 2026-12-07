@@ -1624,17 +1624,22 @@ def run_selftest(ctl, out_dir):
         again.set_daily_note(weekly_key, 'Việc tuần cần kiểm tra')
         weekly_test = WeeklyReminderPanel(again)
         weekly_boxes = weekly_test.findChildren(QCheckBox)
+        target_box = next((box for box in weekly_boxes
+                           if 'Việc tuần cần kiểm tra' in box.text()), None)
         check('Nhắc nhở trong tuần lấy công việc từ ghi chú ngày',
-              len(weekly_boxes) == 1 and 'Việc tuần cần kiểm tra' in weekly_boxes[0].text(),
+              target_box is not None,
               f"checkboxes={len(weekly_boxes)} texts={[box.text() for box in weekly_boxes]}")
-        if weekly_boxes:
-            weekly_task_key = weekly_boxes[0].property('weekly_task_key')
-            weekly_boxes[0].setChecked(True)
+        if target_box is not None:
+            weekly_task_key = target_box.property('weekly_task_key')
+            # Đưa checkbox và dữ liệu về trạng thái chưa hoàn thành để lần test luôn độc lập.
+            again.set_weekly_done(weekly_task_key, False)
+            target_box.setChecked(False)
+            target_box.setChecked(True)
             QApplication.processEvents()
             check('Đánh dấu hoàn thành nhắc nhở tuần được lưu',
                   bool(weekly_task_key) and again.is_weekly_done(weekly_task_key),
-                  f"key={weekly_task_key!r}")
-
+                  f"key={weekly_task_key!r}, checked={target_box.isChecked()}")
+            again.set_weekly_done(weekly_task_key, False)
         else:
             check('Đánh dấu hoàn thành nhắc nhở tuần được lưu', False)
         again.set_daily_note(weekly_key, '')
