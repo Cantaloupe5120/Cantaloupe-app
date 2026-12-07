@@ -563,7 +563,7 @@ class DateNotePanel(QWidget):
     def __init__(self, store, min_height=120):
         super().__init__()
         self.store = store
-        self.date = QDate.currentDate()
+        self.date = QDate()
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         self.date_label = QLabel('')
@@ -1187,7 +1187,10 @@ class CantaloupeWindow(QMainWindow):
         self.today_label.setText(now.strftime('%d.%m.%Y'))
 
     def new_day(self):
-        self.calendar.setSelectedDate(QDate.currentDate())
+        today = QDate.currentDate()
+        self.calendar.setSelectedDate(today)
+        self.note_panel.set_date(today)
+        self.weekly_panel.refresh()
 
     def on_weather(self, info):
         self.weather_temp.setText(info['temp'])
