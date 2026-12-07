@@ -1,0 +1,113 @@
+name: Build Cantaloupe Windows Installer
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Lấy mã nguồn
+        uses: actions/checkout@v5
+
+      - name: Cài Python 3.12
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          architecture: "x64"
+
+      - name: Cài thư viện và PyInstaller
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m pip install -r requirements.txt pyinstaller
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Đóng gói ứng dụng (PyInstaller)
+        shell: pwsh
+        run: |
+          python -m PyInstaller --noconfirm --clean --windowed --onedir --name CantaloupeDesktop --icon assets/Cantaloupe.ico --add-data "assets;assets" --hidden-import psutil --exclude-module tkinter app.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path 'dist/CantaloupeDesktop/CantaloupeDesktop.exe')) { throw 'Không thấy dist/CantaloupeDesktop/CantaloupeDesktop.exe' }
+
+      - name: Kiểm thử tự động ứng dụng đã đóng gói
+        shell: pwsh
+        run: ./ci/run_selftest.ps1 -Exe "$PWD\dist\CantaloupeDesktop\CantaloupeDesktop.exe" -OutDir "$PWD\test-output\app"
+
+      - name: Cài Inno Setup và gói ngôn ngữ Tiếng Việt
+        shell: pwsh
+        run: |
+          choco install innosetup --yes --no-progress
+          try {
+            Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/jrsoftware/issrc/main/Files/Languages/Unofficial/Vietnamese.isl' -OutFile 'installer/Vietnamese.isl' -UseBasicParsing -ErrorAction Stop
+            Write-Host 'Đã tải Vietnamese.isl'
+          } catch {
+            Write-Warning 'Không tải được Vietnamese.isl: bộ cài sẽ dùng giao diện tiếng Anh'
+            Remove-Item 'installer/Vietnamese.isl' -ErrorAction SilentlyContinue
+          }
+
+      - name: Tạo bộ cài Cantaloupe_Setup.exe
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release | Out-Null
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          & $iscc installer\CantaloupeDesktop.iss
+          if ($LASTEXITCODE -ne 0 -and (Test-Path 'installer/Vietnamese.isl')) {
+            Write-Warning 'Biên dịch với Vietnamese.isl lỗi, thử lại chỉ với tiếng Anh'
+            Remove-Item 'installer/Vietnamese.isl'
+            & $iscc installer\CantaloupeDesktop.iss
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path 'release/Cantaloupe_Setup.exe')) { throw 'Không thấy release/Cantaloupe_Setup.exe' }
+
+      - name: Tải bộ cài lên (Artifact)
+        uses: actions/upload-artifact@v6
+        with:
+          name: Cantaloupe-Desktop-Setup
+          path: release/Cantaloupe_Setup.exe
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Thử cài đặt thật (cài im lặng, có tùy chọn khởi động cùng Windows)
+        shell: pwsh
+        run: |
+          $dir = 'C:\CantaloupeInstallTest'
+          $p = Start-Process -FilePath "$PWD\release\Cantaloupe_Setup.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=$dir",'/TASKS=desktopicon,startup' -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw "Cài đặt lỗi, mã thoát $($p.ExitCode)" }
+          if (-not (Test-Path "$dir\CantaloupeDesktop.exe")) { throw 'Không thấy CantaloupeDesktop.exe sau khi cài' }
+          $run = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name CantaloupeDesktop -ErrorAction SilentlyContinue).CantaloupeDesktop
+          if (-not $run) { throw 'Chưa thấy mục khởi động cùng Windows trong registry' }
+          Write-Host "Mục khởi động: $run"
+          ./ci/run_selftest.ps1 -Exe "$dir\CantaloupeDesktop.exe" -OutDir "$PWD\test-output\installed"
+          if ($LASTEXITCODE -ne 0) { throw 'Bản đã cài không vượt qua kiểm thử' }
+
+      - name: Thử gỡ cài đặt
+        shell: pwsh
+        run: |
+          $dir = 'C:\CantaloupeInstallTest'
+          Start-Process -FilePath "$dir\unins000.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait
+          $ok = $false
+          for ($i = 0; $i -lt 30; $i++) {
+            if (-not (Test-Path "$dir\CantaloupeDesktop.exe")) { $ok = $true; break }
+            Start-Sleep -Seconds 1
+          }
+          if (-not $ok) { throw 'Gỡ cài đặt không xóa được chương trình' }
+          $run = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name CantaloupeDesktop -ErrorAction SilentlyContinue).CantaloupeDesktop
+          if ($run) { throw 'Mục khởi động cùng Windows vẫn còn sau khi gỡ' }
+          Write-Host 'Gỡ cài đặt sạch.'
+
+      - name: Tải ảnh chụp giao diện kiểm thử
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: Cantaloupe-Test-Screenshots
+          path: test-output
+          if-no-files-found: ignore
+          retention-days: 14
