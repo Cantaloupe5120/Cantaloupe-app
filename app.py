@@ -11,7 +11,7 @@ from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QLabel, QPushButton, QFrame, QVBoxLayout, QHBoxLayout,
     QGridLayout, QProgressBar, QTextEdit, QLineEdit, QListWidget, QListWidgetItem, QCalendarWidget,
-    QMessageBox, QInputDialog, QSizePolicy, QSystemTrayIcon, QMenu, QScrollArea, QCheckBox,
+    QMessageBox, QInputDialog, QDialog, QSizePolicy, QSystemTrayIcon, QMenu, QScrollArea, QCheckBox,
     QGraphicsDropShadowEffect,
 )
 
@@ -1046,8 +1046,11 @@ class CantaloupeWindow(QMainWindow):
         edition.setObjectName('eyebrow')
         top.addWidget(edition)
         top.addStretch()
-        self.today_label = QLabel()
+        self.today_label = ClickLabel()
         self.today_label.setObjectName('topDate')
+        self.today_label.setCursor(Qt.PointingHandCursor)
+        self.today_label.setToolTip('Bấm để mở lịch và quay về ngày hôm nay')
+        self.today_label.clicked.connect(self.open_today_calendar)
         top.addWidget(self.today_label)
         self.widgets_button = QPushButton('◈  Widget Desktop')
         self.widgets_button.setObjectName('softButton')
@@ -1131,8 +1134,7 @@ class CantaloupeWindow(QMainWindow):
         for w in (self.cpu_row, self.ram_row, self.disk_row, self.disk_extra):
             self.system_card.body.addWidget(w)
         self.system_card.body.addStretch()
-        grid.addWidget(self.system_card, 0, 1)
-
+        
         cal_card = Card('LỊCH CỦA MÌNH', 'CHỌN NGÀY BẤT KỲ')
         self.calendar = make_calendar(self.ctl.store, self)
         cal_card.body.addWidget(self.calendar)
@@ -1148,18 +1150,23 @@ class CantaloupeWindow(QMainWindow):
         task_card = Card('VIỆC HÔM NAY', 'TỪNG BƯỚC MỘT')
         self.tasks_panel = TasksPanel(store)
         task_card.body.addWidget(self.tasks_panel, 1)
-        grid.addWidget(task_card, 1, 1)
+        grid.addWidget(task_card, 2, 0)
 
         weekly_card = Card('NHẮC NHỞ TRONG TUẦN', 'TỪ GHI CHÚ NGÀY · TÍCH ĐỂ HOÀN THÀNH')
         self.weekly_panel = WeeklyReminderPanel(store)
         weekly_card.body.addWidget(self.weekly_panel)
-        grid.addWidget(weekly_card, 2, 0, 1, 2)
+        grid.addWidget(weekly_card, 0, 1, 3, 1)
+
+        # Đổi vị trí hai khu vực: Nhắc nhở chiếm cột giữa, Sức khỏe máy tính xuống hàng cuối.
+        grid.addWidget(self.system_card, 3, 0, 1, 2)
 
         grid.setColumnStretch(0, 10)
         grid.setColumnStretch(1, 10)
         grid.setColumnStretch(2, 11)
         grid.setRowStretch(0, 1)
         grid.setRowStretch(1, 1)
+        grid.setRowStretch(2, 1)
+        grid.setRowStretch(3, 0)
 
         footer = QHBoxLayout()
         footer.addWidget(QLabel('🌱  Chậm một chút cũng không sao.'))
@@ -1177,6 +1184,32 @@ class CantaloupeWindow(QMainWindow):
         self.on_weather(ctl.weather.latest)
         self.on_metrics(ctl.metrics.latest)
         self.tick()
+
+    def open_today_calendar(self):
+        """Mở lịch nhanh, mặc định chọn và hiển thị đúng ngày hôm nay."""
+        today = QDate.currentDate()
+        dialog = QDialog(self)
+        dialog.setWindowTitle('Lịch · Hôm nay')
+        dialog.setModal(True)
+        dialog.resize(390, 340)
+        layout = QVBoxLayout(dialog)
+        hint = QLabel('Chọn một ngày để xem hoặc ghi chú công việc')
+        hint.setObjectName('muted')
+        layout.addWidget(hint)
+        cal = make_calendar(self.ctl.store, dialog)
+        cal.setSelectedDate(today)
+        cal.setCurrentPage(today.year(), today.month())
+        layout.addWidget(cal)
+        cal.clicked.connect(self.calendar.setSelectedDate)
+        cal.clicked.connect(self.note_panel.set_date)
+        cal.clicked.connect(dialog.accept)
+        back_today = QPushButton('Hôm nay')
+        back_today.setObjectName('softButton')
+        back_today.clicked.connect(lambda: (self.calendar.setSelectedDate(today),
+                                             self.calendar.setCurrentPage(today.year(), today.month()),
+                                             self.note_panel.set_date(today), dialog.accept()))
+        layout.addWidget(back_today)
+        dialog.exec()
 
     def next_message(self):
         idx = random.randrange(len(MESSAGES))
