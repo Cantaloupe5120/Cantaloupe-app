@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """Cantaloupe App 3.0 - Matcha Edition (Windows 10/11)."""
-import sys, os, json, copy, time, random, threading, traceback, tempfile, math, base64
+import sys, os, json, copy, time, random, threading, traceback, tempfile, math
 import urllib.request, urllib.parse
 from datetime import datetime
 from pathlib import Path
@@ -1088,16 +1088,6 @@ class Controller(QObject):
         self.cat = QPixmap(str(resource_path('assets/cantaloupe.png')))
         self.cat_movie = None
         mascot_gif = resource_path('assets/cantaloupe_mascot.gif')
-        if not mascot_gif.is_file():
-            parts_dir = resource_path('assets/mascot_gif_parts')
-            try:
-                parts = sorted(parts_dir.glob('part*.b64'))
-                if parts:
-                    encoded = ''.join(part.read_text(encoding='ascii').strip() for part in parts)
-                    mascot_gif = data_dir() / 'cantaloupe_mascot.gif'
-                    mascot_gif.write_bytes(base64.b64decode(encoded, validate=True))
-            except Exception as e:
-                log(f'Không thể giải mã mascot GIF: {e}')
         if mascot_gif.is_file():
             movie = QMovie(str(mascot_gif))
             if movie.isValid():
