@@ -11,7 +11,7 @@ from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QLabel, QPushButton, QFrame, QVBoxLayout, QHBoxLayout,
     QGridLayout, QProgressBar, QTextEdit, QLineEdit, QListWidget, QListWidgetItem, QCalendarWidget,
-    QMessageBox, QInputDialog, QSizePolicy, QSystemTrayIcon, QMenu, QScrollArea, QCheckBox,
+    QMessageBox, QInputDialog, QDialog, QSizePolicy, QSystemTrayIcon, QMenu, QScrollArea, QCheckBox,
     QGraphicsDropShadowEffect,
 )
 
@@ -234,6 +234,7 @@ DEFAULT_DATA = {
     'widgets': {},
     'tray_hint': False,
     'daily_notes': {},
+    'weekly_done': {},
 }
 
 
@@ -241,6 +242,7 @@ class Store(QObject):
     """Kho dữ liệu dùng chung. Tự lưu (có trễ 0,4 giây) bằng cách ghi file tạm rồi thay thế."""
     noteChanged = Signal(str, object)
     tasksChanged = Signal(object)
+    dailyNotesChanged = Signal(str)
 
     def __init__(self):
         super().__init__()
@@ -272,6 +274,8 @@ class Store(QObject):
             data['tray_hint'] = bool(raw.get('tray_hint'))
             if isinstance(raw.get('daily_notes'), dict):
                 data['daily_notes'] = {str(k): str(v) for k, v in raw['daily_notes'].items() if isinstance(v, str) and v.strip()}
+            if isinstance(raw.get('weekly_done'), dict):
+                data['weekly_done'] = {str(k): bool(v) for k, v in raw['weekly_done'].items()}
             return data
         except Exception as e:
             log(f'Không đọc được data.json: {e}')
@@ -309,15 +313,28 @@ class Store(QObject):
         self.tasksChanged.emit(origin)
 
     def set_daily_note(self, date_key, text):
-        text = text.strip()
-        if text:
+        # Giữ nguyên khoảng trắng khi người dùng đang gõ (đặc biệt là dấu cách
+        # ở cuối dòng). Chỉ dùng strip() để xác định ghi chú thực sự rỗng.
+        text = str(text)
+        current = self.data.setdefault('daily_notes', {}).get(date_key, '')
+        if current == text:
+            return
+        if text.strip():
             self.data['daily_notes'][date_key] = text
         else:
             self.data['daily_notes'].pop(date_key, None)
         self.queue_save()
+        self.dailyNotesChanged.emit(date_key)
 
     def get_daily_note(self, date_key):
         return self.data.get('daily_notes', {}).get(date_key, '')
+
+    def set_weekly_done(self, task_key, done):
+        self.data.setdefault('weekly_done', {})[task_key] = bool(done)
+        self.queue_save()
+
+    def is_weekly_done(self, task_key):
+        return bool(self.data.get('weekly_done', {}).get(task_key, False))
 
     def set_widget(self, key, **kw):
         self.data['widgets'].setdefault(key, {}).update(kw)
@@ -544,6 +561,114 @@ class NotePanel(QWidget):
         cur.setPosition(min(pos, len(text)))
         self.edit.setTextCursor(cur)
         self.edit.blockSignals(False)
+
+
+class DateNotePanel(QWidget):
+    """Ghi chú nhanh gắn với ngày đang chọn trên lịch."""
+    def __init__(self, store, min_height=120):
+        super().__init__()
+        self.store = store
+        self.date = QDate()
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        self.date_label = QLabel('')
+        self.date_label.setObjectName('muted')
+        self.edit = QTextEdit()
+        self.edit.setAcceptRichText(False)
+        self.edit.setPlaceholderText('Mỗi dòng là một việc cần nhớ trong ngày…')
+        self.edit.setMinimumHeight(min_height)
+        lay.addWidget(self.date_label)
+        lay.addWidget(self.edit, 1)
+        self.edit.textChanged.connect(self._changed)
+        self.store.dailyNotesChanged.connect(self._external)
+        self.set_date(QDate.currentDate())
+
+    def _key(self):
+        return self.date.toString('yyyy-MM-dd')
+
+    def set_date(self, date):
+        self._save_pending()
+        self.date = QDate(date)
+        self.date_label.setText('Ghi chú ngày ' + self.date.toString('dddd, dd/MM/yyyy'))
+        value = self.store.get_daily_note(self._key())
+        self.edit.blockSignals(True)
+        self.edit.setPlainText(value)
+        self.edit.blockSignals(False)
+
+    def _save_pending(self):
+        if hasattr(self, 'edit') and self.date.isValid():
+            self.store.set_daily_note(self._key(), self.edit.toPlainText())
+
+    def _changed(self):
+        self.store.set_daily_note(self._key(), self.edit.toPlainText())
+
+    def _external(self, date_key):
+        if date_key == self._key():
+            value = self.store.get_daily_note(date_key)
+            if value != self.edit.toPlainText():
+                self.edit.blockSignals(True)
+                self.edit.setPlainText(value)
+                self.edit.blockSignals(False)
+
+
+class WeeklyReminderPanel(QWidget):
+    """Tự biến từng dòng ghi chú từ thứ Hai đến Chủ Nhật thành việc có thể tick."""
+    def __init__(self, store):
+        super().__init__()
+        self.store = store
+        self._building = False
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        self.summary = QLabel('')
+        self.summary.setObjectName('muted')
+        lay.addWidget(self.summary)
+        self.items_layout = QVBoxLayout()
+        self.items_layout.setSpacing(5)
+        lay.addLayout(self.items_layout)
+        self.store.dailyNotesChanged.connect(lambda *_: self.refresh())
+        self.refresh()
+
+    def refresh(self):
+        while self.items_layout.count():
+            item = self.items_layout.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.deleteLater()
+        monday = QDate.currentDate().addDays(1 - QDate.currentDate().dayOfWeek())
+        tasks = []
+        for offset in range(7):
+            date = monday.addDays(offset)
+            date_key = date.toString('yyyy-MM-dd')
+            lines = self.store.get_daily_note(date_key).splitlines()
+            for index, raw in enumerate(lines):
+                line = raw.strip()
+                if not line:
+                    continue
+                # Bỏ dấu đầu dòng phổ biến để phần nhắc việc gọn, nhưng giữ nguyên ghi chú gốc.
+                label = line.lstrip('•*-–— 	').strip()
+                if not label:
+                    continue
+                task_key = f'{date_key}|{index}|{line}'
+                tasks.append((date, label, task_key))
+        self._building = True
+        if not tasks:
+            empty = QLabel('Chưa có đầu việc trong tuần. Thêm từng việc ở Ghi chú nhanh nhé 🌱')
+            empty.setObjectName('muted')
+            empty.setWordWrap(True)
+            self.items_layout.addWidget(empty)
+        else:
+            for date, label, task_key in tasks:
+                cb = QCheckBox(f"{date.toString('ddd dd/MM')}  ·  {label}")
+                cb.setChecked(self.store.is_weekly_done(task_key))
+                cb.setToolTip('Đánh dấu hoàn thành')
+                cb.stateChanged.connect(
+                    lambda state, key=task_key: self.store.set_weekly_done(key, state == Qt.Checked)
+                )
+                self.items_layout.addWidget(cb)
+        self._building = False
+        done = sum(1 for _, _, key in tasks if self.store.is_weekly_done(key))
+        self.summary.setText(f'{done}/{len(tasks)} việc hoàn thành trong tuần')
+
 
 
 class TasksPanel(QWidget):
@@ -794,6 +919,7 @@ class CalendarFloat(FloatingWidget):
         super().__init__('calendar', 'LỊCH')
         self.cal = make_calendar(ctl.store, self)
         self.cal.setFixedHeight(230)
+        self.cal.clicked.connect(ctl.window.note_panel.set_date)
         self.body.addWidget(self.cal)
 
     def new_day(self):
@@ -865,7 +991,7 @@ def make_calendar(store=None, parent=None):
     cal.setSelectedDate(QDate.currentDate())
     if store is not None:
         _refresh_note_marks(cal, store)
-        cal.clicked.connect(lambda date: _edit_calendar_note(parent, cal, store, date))
+        store.dailyNotesChanged.connect(lambda *_: _refresh_note_marks(cal, store))
         cal.currentPageChanged.connect(lambda *_: _refresh_note_marks(cal, store))
     return cal
 
@@ -905,7 +1031,7 @@ class CantaloupeWindow(QMainWindow):
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         root = QWidget()
         root.setObjectName('root')
-        root.setMinimumSize(1000, 800)
+        root.setMinimumSize(1000, 980)
         scroll.setWidget(root)
         self.setCentralWidget(scroll)
         outer = QVBoxLayout(root)
@@ -920,8 +1046,11 @@ class CantaloupeWindow(QMainWindow):
         edition.setObjectName('eyebrow')
         top.addWidget(edition)
         top.addStretch()
-        self.today_label = QLabel()
+        self.today_label = ClickLabel()
         self.today_label.setObjectName('topDate')
+        self.today_label.setCursor(Qt.PointingHandCursor)
+        self.today_label.setToolTip('Bấm để mở lịch và quay về ngày hôm nay')
+        self.today_label.clicked.connect(self.open_today_calendar)
         top.addWidget(self.today_label)
         self.widgets_button = QPushButton('◈  Widget Desktop')
         self.widgets_button.setObjectName('softButton')
@@ -1005,28 +1134,39 @@ class CantaloupeWindow(QMainWindow):
         for w in (self.cpu_row, self.ram_row, self.disk_row, self.disk_extra):
             self.system_card.body.addWidget(w)
         self.system_card.body.addStretch()
-        grid.addWidget(self.system_card, 0, 1)
-
+        
         cal_card = Card('LỊCH CỦA MÌNH', 'CHỌN NGÀY BẤT KỲ')
         self.calendar = make_calendar(self.ctl.store, self)
         cal_card.body.addWidget(self.calendar)
-        grid.addWidget(cal_card, 0, 2, 2, 1)
+        grid.addWidget(cal_card, 0, 2, 3, 1)
 
-        note_card = Card('GHI CHÚ NHANH', 'TỰ ĐỘNG LƯU')
-        self.note_panel = NotePanel(store, min_height=120)
+        note_card = Card('GHI CHÚ NHANH', 'GHIM CỐ ĐỊNH · TỰ ĐỘNG LƯU')
+        self.note_panel = DateNotePanel(store, min_height=120)
         note_card.body.addWidget(self.note_panel, 1)
         grid.addWidget(note_card, 1, 0)
+        self.calendar.clicked.connect(self.note_panel.set_date)
+        self.calendar.setSelectedDate(QDate.currentDate())
 
         task_card = Card('VIỆC HÔM NAY', 'TỪNG BƯỚC MỘT')
         self.tasks_panel = TasksPanel(store)
         task_card.body.addWidget(self.tasks_panel, 1)
-        grid.addWidget(task_card, 1, 1)
+        grid.addWidget(task_card, 2, 0)
+
+        weekly_card = Card('NHẮC NHỞ TRONG TUẦN', 'TỪ GHI CHÚ NGÀY · TÍCH ĐỂ HOÀN THÀNH')
+        self.weekly_panel = WeeklyReminderPanel(store)
+        weekly_card.body.addWidget(self.weekly_panel)
+        grid.addWidget(weekly_card, 0, 1, 3, 1)
+
+        # Đổi vị trí hai khu vực: Nhắc nhở chiếm cột giữa, Sức khỏe máy tính xuống hàng cuối.
+        grid.addWidget(self.system_card, 3, 0, 1, 2)
 
         grid.setColumnStretch(0, 10)
         grid.setColumnStretch(1, 10)
         grid.setColumnStretch(2, 11)
         grid.setRowStretch(0, 1)
         grid.setRowStretch(1, 1)
+        grid.setRowStretch(2, 1)
+        grid.setRowStretch(3, 0)
 
         footer = QHBoxLayout()
         footer.addWidget(QLabel('🌱  Chậm một chút cũng không sao.'))
@@ -1045,6 +1185,32 @@ class CantaloupeWindow(QMainWindow):
         self.on_metrics(ctl.metrics.latest)
         self.tick()
 
+    def open_today_calendar(self):
+        """Mở lịch nhanh, mặc định chọn và hiển thị đúng ngày hôm nay."""
+        today = QDate.currentDate()
+        dialog = QDialog(self)
+        dialog.setWindowTitle('Lịch · Hôm nay')
+        dialog.setModal(True)
+        dialog.resize(390, 340)
+        layout = QVBoxLayout(dialog)
+        hint = QLabel('Chọn một ngày để xem hoặc ghi chú công việc')
+        hint.setObjectName('muted')
+        layout.addWidget(hint)
+        cal = make_calendar(self.ctl.store, dialog)
+        cal.setSelectedDate(today)
+        cal.setCurrentPage(today.year(), today.month())
+        layout.addWidget(cal)
+        cal.clicked.connect(self.calendar.setSelectedDate)
+        cal.clicked.connect(self.note_panel.set_date)
+        cal.clicked.connect(dialog.accept)
+        back_today = QPushButton('Hôm nay')
+        back_today.setObjectName('softButton')
+        back_today.clicked.connect(lambda: (self.calendar.setSelectedDate(today),
+                                             self.calendar.setCurrentPage(today.year(), today.month()),
+                                             self.note_panel.set_date(today), dialog.accept()))
+        layout.addWidget(back_today)
+        dialog.exec()
+
     def next_message(self):
         idx = random.randrange(len(MESSAGES))
         if idx == self._msg_index:
@@ -1059,7 +1225,10 @@ class CantaloupeWindow(QMainWindow):
         self.today_label.setText(now.strftime('%d.%m.%Y'))
 
     def new_day(self):
-        self.calendar.setSelectedDate(QDate.currentDate())
+        today = QDate.currentDate()
+        self.calendar.setSelectedDate(today)
+        self.note_panel.set_date(today)
+        self.weekly_panel.refresh()
 
     def on_weather(self, info):
         self.weather_temp.setText(info['temp'])
@@ -1394,7 +1563,7 @@ def run_selftest(ctl, out_dir):
         check('CPU/RAM/ổ đĩa có dữ liệu thật', info.get('ok') and 0 <= info['cpu'] <= 100 and info['disk_total'] > 0,
               f"cpu={info.get('cpu')} ram={info.get('ram')} disk={info.get('disk')}")
         win = ctl.window
-        win.note_panel.edit.setPlainText('Ghi chú kiểm thử: tiếng Việt có dấu')
+        win.note_panel.edit.setPlainText('Ghi chú kiểm thử: tiếng Việt có dấu\nViệc tuần cần tick')
         win.tasks_panel.input.setText('Việc kiểm thử')
         win.tasks_panel.add_task()
         win.tasks_panel.list.item(0).setCheckState(Qt.Checked)
@@ -1402,8 +1571,9 @@ def run_selftest(ctl, out_dir):
         ctl.show_all_widgets()
         pump(1200)
         check('Tất cả widget hiển thị', all(w.isVisible() for w in ctl.widgets.values()))
-        check('Widget Ghi chú đồng bộ với Dashboard',
-              ctl.widgets['note'].panel.edit.toPlainText() == 'Ghi chú kiểm thử: tiếng Việt có dấu')
+        check('Ghi chú nhanh Dashboard lưu theo ngày đang chọn',
+              ctl.store.get_daily_note(QDate.currentDate().toString('yyyy-MM-dd')) ==
+              'Ghi chú kiểm thử: tiếng Việt có dấu\nViệc tuần cần tick')
         check('Widget Việc hôm nay đồng bộ với Dashboard',
               ctl.widgets['tasks'].panel.list.count() == win.tasks_panel.list.count())
         clock = ctl.widgets['clock']
@@ -1430,7 +1600,7 @@ def run_selftest(ctl, out_dir):
         again.set_daily_note('2026-12-08', '')
         again.flush()
         check('Xóa ghi chú ngày loại bỏ dữ liệu', '2026-12-08' not in again.data['daily_notes'])
-        check('Ghi chú được lưu và đọc lại', again.data['note'] == 'Ghi chú kiểm thử: tiếng Việt có dấu')
+        check('Ghi chú nhanh theo ngày có nhiều dòng', 'Việc tuần cần tick' in again.get_daily_note(QDate.currentDate().toString('yyyy-MM-dd')))
         check('To-do được lưu và đọc lại',
               any(t['text'] == 'Việc kiểm thử' for t in again.data['tasks']) and again.data['tasks'][0]['done'])
         st = again.data['widgets'].get('clock', {})

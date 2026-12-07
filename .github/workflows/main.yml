@@ -1,4 +1,3 @@
-
 name: Cantaloupe App - Windows Build
 
 on:
@@ -6,9 +5,11 @@ on:
   push:
     branches:
       - main
+      - feature/daily-notes-weekly-reminders
   pull_request:
     branches:
       - main
+      - fix/registry-selftest-and-installer
 
 permissions:
   contents: read
