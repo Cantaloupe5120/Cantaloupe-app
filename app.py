@@ -1522,7 +1522,7 @@ def run_selftest(ctl, out_dir):
         check('CPU/RAM/ổ đĩa có dữ liệu thật', info.get('ok') and 0 <= info['cpu'] <= 100 and info['disk_total'] > 0,
               f"cpu={info.get('cpu')} ram={info.get('ram')} disk={info.get('disk')}")
         win = ctl.window
-        win.note_panel.edit.setPlainText('Ghi chú kiểm thử: tiếng Việt có dấu\\nViệc tuần cần tick')
+        win.note_panel.edit.setPlainText('Ghi chú kiểm thử: tiếng Việt có dấu\nViệc tuần cần tick')
         win.tasks_panel.input.setText('Việc kiểm thử')
         win.tasks_panel.add_task()
         win.tasks_panel.list.item(0).setCheckState(Qt.Checked)
@@ -1532,7 +1532,7 @@ def run_selftest(ctl, out_dir):
         check('Tất cả widget hiển thị', all(w.isVisible() for w in ctl.widgets.values()))
         check('Ghi chú nhanh Dashboard lưu theo ngày đang chọn',
               ctl.store.get_daily_note(QDate.currentDate().toString('yyyy-MM-dd')) ==
-              'Ghi chú kiểm thử: tiếng Việt có dấu\\nViệc tuần cần tick')
+              'Ghi chú kiểm thử: tiếng Việt có dấu\nViệc tuần cần tick')
         check('Widget Việc hôm nay đồng bộ với Dashboard',
               ctl.widgets['tasks'].panel.list.count() == win.tasks_panel.list.count())
         clock = ctl.widgets['clock']
