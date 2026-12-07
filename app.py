@@ -807,8 +807,14 @@ class CalendarFloat(FloatingWidget):
 class TasksFloat(FloatingWidget):
     def __init__(self, ctl):
         super().__init__('tasks', 'VIỆC HÔM NAY')
-        self.panel = TasksPanel(ctl.store, list_height=150)
+        self.panel = TasksPanel(ctl.store, list_height=150, date_key=QDate.currentDate().toString('yyyy-MM-dd'))
         self.body.addWidget(self.panel)
+
+    def set_date(self, date):
+        self.panel.set_date(date)
+
+    def new_day(self):
+        self.panel.set_date(QDate.currentDate())
 
 
 class NoteFloat(FloatingWidget):
@@ -1046,6 +1052,9 @@ class CantaloupeWindow(QMainWindow):
     def select_calendar_date(self, date):
         self.calendar.setSelectedDate(date)
         self.tasks_panel.set_date(date)
+        tasks_widget = self.ctl.widgets.get('tasks')
+        if tasks_widget is not None:
+            tasks_widget.set_date(date)
         self.today_label.setText(date.toString('dd.MM.yyyy') + '  ▾')
 
     def open_calendar(self):
@@ -1067,6 +1076,9 @@ class CantaloupeWindow(QMainWindow):
         today = QDate.currentDate()
         self.calendar.setSelectedDate(today)
         self.tasks_panel.set_date(today)
+        tasks_widget = self.ctl.widgets.get('tasks')
+        if tasks_widget is not None:
+            tasks_widget.set_date(today)
         self.today_label.setText(today.toString('dd.MM.yyyy') + '  ▾')
 
     def on_weather(self, info):
@@ -1441,7 +1453,7 @@ def run_selftest(ctl, out_dir):
         check('Xóa ghi chú ngày loại bỏ dữ liệu', '2026-12-08' not in again.data['daily_notes'])
         check('Ghi chú được lưu và đọc lại', again.data['note'] == 'Ghi chú kiểm thử: tiếng Việt có dấu')
         check('To-do được lưu và đọc lại',
-              any(t['text'] == 'Việc kiểm thử' for t in again.data['tasks']) and again.data['tasks'][0]['done'])
+              any(t['text'] == 'Việc kiểm thử' for t in again.get_tasks(win.tasks_panel.date_key)) and again.get_tasks(win.tasks_panel.date_key)[0]['done'])
         st = again.data['widgets'].get('clock', {})
         check('Vị trí và trạng thái widget được lưu', st.get('x') == clock.x() and st.get('y') == clock.y() and st.get('visible'))
         if sys.platform == 'win32' and getattr(sys, 'frozen', False):
