@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """Cantaloupe App 3.0 - Matcha Edition (Windows 10/11)."""
-import sys, os, json, copy, time, random, threading, traceback, tempfile, math
+import sys, os, json, copy, time, random, threading, traceback, tempfile, math, shutil
 import urllib.request, urllib.parse
 from datetime import datetime
 from pathlib import Path
@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QLabel, QPushButton, QFrame, QVBoxLayout, QHBoxLayout,
     QGridLayout, QProgressBar, QTextEdit, QLineEdit, QListWidget, QListWidgetItem, QCalendarWidget,
     QMessageBox, QInputDialog, QSizePolicy, QSystemTrayIcon, QMenu, QScrollArea, QCheckBox,
-    QGraphicsDropShadowEffect, QDialog,
+    QGraphicsDropShadowEffect, QDialog, QFileDialog,
 )
 
 try:
@@ -232,6 +232,7 @@ DEFAULT_DATA = {
     'daily_notes': {},
     'daily_tasks': {},
     'weekly_done': {},
+    'dashboard_image': '',
 }
 
 
@@ -275,6 +276,8 @@ class Store(QObject):
                 data['daily_tasks'] = {str(k): [{'text': str(t.get('text', '')), 'done': bool(t.get('done'))} for t in v if isinstance(t, dict)] for k, v in raw['daily_tasks'].items() if isinstance(v, list)}
             if isinstance(raw.get('weekly_done'), dict):
                 data['weekly_done'] = {str(k): bool(v) for k, v in raw['weekly_done'].items()}
+            if isinstance(raw.get('dashboard_image'), str):
+                data['dashboard_image'] = raw['dashboard_image']
             return data
         except Exception as e:
             log(f'Không đọc được data.json: {e}')
@@ -993,8 +996,48 @@ def _edit_calendar_note(parent, cal, store, date):
         store.set_daily_note(key, value)
         _refresh_note_marks(cal, store)
 
+class NoteCalendar(QCalendarWidget):
+    """Calendar that marks dates containing a saved note with a melon glyph."""
+    def __init__(self, store=None, parent=None):
+        super().__init__(parent)
+        self.note_store = store
+
+    def paintCell(self, painter, rect, date):
+        super().paintCell(painter, rect, date)
+        if self.note_store is None:
+            return
+        key = date.toString('yyyy-MM-dd')
+        if not self.note_store.get_daily_note(key).strip():
+            return
+        painter.save()
+        painter.setFont(QFont('Segoe UI Emoji', 9))
+        painter.setPen(QColor('#4f8a42'))
+        marker_rect = rect.adjusted(0, 1, -3, 0)
+        painter.drawText(
+            marker_rect,
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop,
+            '🍈'
+        )
+        painter.restore()
+
+
+def _refresh_note_marks(cal, store):
+    # The custom calendar reads the store while painting each visible date.
+    # Refresh all cells after a note is added, edited, or removed.
+    cal.updateCells()
+
+
+def _edit_calendar_note(parent, cal, store, date):
+    key = date.toString('yyyy-MM-dd')
+    old = store.get_daily_note(key)
+    value, ok = QInputDialog.getMultiLineText(parent, 'Ghi chú công việc', f'Ghi chú ngày {date.toString("dd/MM/yyyy")}:', old)
+    if ok:
+        store.set_daily_note(key, value)
+        _refresh_note_marks(cal, store)
+
+
 def make_calendar(store=None, parent=None):
-    cal = QCalendarWidget()
+    cal = NoteCalendar(store, parent)
     cal.setLocale(QLocale(QLocale.Language.Vietnamese, QLocale.Country.Vietnam))
     cal.setGridVisible(False)
     cal.setFirstDayOfWeek(Qt.Monday)
@@ -1003,11 +1046,11 @@ def make_calendar(store=None, parent=None):
     cal.setSelectedDate(QDate.currentDate())
     if store is not None:
         _refresh_note_marks(cal, store)
+        store.dailyNotesChanged.connect(lambda *_: _refresh_note_marks(cal, store))
         cal.currentPageChanged.connect(lambda *_: _refresh_note_marks(cal, store))
     return cal
 
-
-def apply_metrics(info, cpu_row, ram_row, disk_row, extra_label=None):
+def apply_metricsdef apply_metrics(info, cpu_row, ram_row, disk_row, extra_label=None):
     if not info.get('ok'):
         for r in (cpu_row, ram_row, disk_row):
             r.set(None)
@@ -1159,7 +1202,6 @@ class CantaloupeWindow(QMainWindow):
         for w in (self.cpu_row, self.ram_row, self.disk_row, self.disk_extra):
             self.system_card.body.addWidget(w)
         self.system_card.body.addStretch()
-        grid.addWidget(self.system_card, 1, 1)
 
         cal_card = Card('LỊCH CỦA MÌNH', 'CHỌN NGÀY BẤT KỲ')
         self.calendar = make_calendar(self.ctl.store, self)
@@ -1168,7 +1210,7 @@ class CantaloupeWindow(QMainWindow):
         self.calendar.clicked.connect(self.select_calendar_date)
         self.calendar.activated.connect(lambda date: _edit_calendar_note(self, self.calendar, store, date))
         cal_card.body.addWidget(self.calendar)
-        grid.addWidget(cal_card, 0, 2, 2, 1)
+        grid.addWidget(cal_card, 0, 2, 3, 1)
 
         note_card = Card('GHI CHÚ NHANH', 'THEO NGÀY · TỰ ĐỘNG LƯU')
         self.note_panel = NotePanel(store, min_height=1)
@@ -1183,13 +1225,16 @@ class CantaloupeWindow(QMainWindow):
         weekly_card = Card('NHẮC NHỞ TRONG TUẦN', 'TỪ GHI CHÚ NGÀY · TÍCH ĐỂ HOÀN THÀNH')
         self.weekly_panel = WeeklyReminderPanel(store)
         weekly_card.body.addWidget(self.weekly_panel, 1)
-        grid.addWidget(weekly_card, 1, 1)
+        grid.addWidget(weekly_card, 0, 1, 3, 1)
+        grid.addWidget(self.system_card, 3, 0, 1, 2)
 
         grid.setColumnStretch(0, 10)
         grid.setColumnStretch(1, 10)
         grid.setColumnStretch(2, 11)
         grid.setRowStretch(0, 1)
         grid.setRowStretch(1, 1)
+        grid.setRowStretch(2, 1)
+        grid.setRowStretch(3, 0)
 
         footer = QHBoxLayout()
         footer.addWidget(QLabel('🌱  Chậm một chút cũng không sao.'))
