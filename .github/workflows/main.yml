@@ -6,6 +6,9 @@ on:
   push:
     branches:
       - main
+  pull_request:
+    branches:
+      - main
 
 permissions:
   contents: read
@@ -68,9 +71,6 @@ jobs:
 
           if (Test-Path "assets/cantaloupe.ico") {
             $args += @("--icon", "assets/cantaloupe.ico")
-          } elseif (Test-Path "assets/mochi.ico") {
-            $args += @("--icon", "assets/mochi.ico")
-            Write-Host "Using legacy icon temporarily."
           } else {
             Write-Host "No application icon found. Building with default icon."
           }
@@ -102,6 +102,33 @@ jobs:
             throw "Cantaloupe UI Self-Test failed."
           }
 
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+
+          if (!(Test-Path $iscc)) {
+            choco install innosetup --no-progress -y
+          }
+
+          if (!(Test-Path $iscc)) {
+            throw "Inno Setup compiler (ISCC.exe) was not found."
+          }
+
+      - name: Build Cantaloupe installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          & $iscc "CantaloupeApp.iss"
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "Inno Setup compilation failed."
+          }
+
+          if (!(Test-Path "release/Cantaloupe_Setup.exe")) {
+            throw "Cantaloupe_Setup.exe was not generated."
+          }
+
       - name: Verify build output
         if: always()
         shell: pwsh
@@ -129,5 +156,6 @@ jobs:
             dist/CantaloupeApp/
             test-output/app/
             build-logs/
+            release/Cantaloupe_Setup.exe
           if-no-files-found: warn
           retention-days: 14
