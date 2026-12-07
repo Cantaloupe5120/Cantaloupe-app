@@ -8,6 +8,7 @@ on:
       - main
       - feature/calendar-date-sync
       - fix/dashboard-layout-date-today
+      - fix/restore-weekly-reminders
 
 permissions:
   contents: read
