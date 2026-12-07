@@ -1418,7 +1418,12 @@ def run_selftest(ctl, out_dir):
             previous_value = None
             previous_type = None
             try:
-                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_QUERY_VALUE) as key:
+                # Fresh CI accounts may not have the Run subkey yet.
+                # Create/open it before reading the prior value.
+                with winreg.CreateKeyEx(
+                    winreg.HKEY_CURRENT_USER, RUN_KEY, 0,
+                    winreg.KEY_QUERY_VALUE | winreg.KEY_SET_VALUE
+                ) as key:
                     try:
                         previous_value, previous_type = winreg.QueryValueEx(key, RUN_NAME)
                     except FileNotFoundError:
