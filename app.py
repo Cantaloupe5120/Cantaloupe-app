@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
 """Cantaloupe App 3.0 - Matcha Edition (Windows 10/11)."""
-import sys, os, json, copy, time, random, threading, traceback, tempfile, math
+import sys, os, json, copy, time, random, threading, traceback, tempfile, math, base64
 import urllib.request, urllib.parse
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer, QDate, QObject, Signal, QLocale, QPoint
-from PySide6.QtGui import QFont, QAction, QIcon, QPixmap, QGuiApplication, QColor, QShortcut, QKeySequence
+from PySide6.QtCore import Qt, QTimer, QDate, QObject, Signal, QLocale, QPoint, QSize
+from PySide6.QtGui import QFont, QAction, QIcon, QPixmap, QMovie, QGuiApplication, QColor, QShortcut, QKeySequence
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QLabel, QPushButton, QFrame, QVBoxLayout, QHBoxLayout,
@@ -917,7 +917,12 @@ class CantaloupeWindow(QMainWindow):
         self.bubble.setAlignment(Qt.AlignVCenter | Qt.AlignLeft)
         self.cat = ClickLabel()
         self.cat.setCursor(Qt.PointingHandCursor)
-        if not ctl.cat.isNull():
+        if ctl.cat_movie is not None and ctl.cat_movie.isValid():
+            ctl.cat_movie.setScaledSize(QSize(160, 107))
+            self.cat.setAlignment(Qt.AlignCenter)
+            self.cat.setMovie(ctl.cat_movie)
+            ctl.cat_movie.start()
+        elif not ctl.cat.isNull():
             self.cat.setPixmap(ctl.cat.scaled(160, 160, Qt.KeepAspectRatio, Qt.SmoothTransformation))
         self.cat.setFixedSize(165, 165)
         self.cat.clicked.connect(self.next_message)
@@ -1081,6 +1086,24 @@ class Controller(QObject):
         self.metrics = Metrics()
         self.weather = WeatherService(self.store)
         self.cat = QPixmap(str(resource_path('assets/cantaloupe.png')))
+        self.cat_movie = None
+        mascot_gif = resource_path('assets/cantaloupe_mascot.gif')
+        if not mascot_gif.is_file():
+            parts_dir = resource_path('assets/mascot_gif_parts')
+            try:
+                parts = sorted(parts_dir.glob('part*.b64'))
+                if parts:
+                    encoded = ''.join(part.read_text(encoding='ascii').strip() for part in parts)
+                    mascot_gif = data_dir() / 'cantaloupe_mascot.gif'
+                    mascot_gif.write_bytes(base64.b64decode(encoded, validate=True))
+            except Exception as e:
+                log(f'Không thể giải mã mascot GIF: {e}')
+        if mascot_gif.is_file():
+            movie = QMovie(str(mascot_gif))
+            if movie.isValid():
+                self.cat_movie = movie
+            else:
+                log('Mascot GIF không hợp lệ; dùng ảnh tĩnh dự phòng')
         self.icon = QIcon(self.cat) if not self.cat.isNull() else QIcon()
         self.window = CantaloupeWindow(self)
         self.widgets = {}
