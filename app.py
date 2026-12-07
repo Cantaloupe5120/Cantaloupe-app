@@ -672,8 +672,9 @@ class WeeklyReminderPanel(QWidget):
                 cb = QCheckBox(f"{date.toString('ddd dd/MM')}  ·  {label}")
                 cb.setChecked(self.store.is_weekly_done(task_key))
                 cb.setToolTip('Đánh dấu hoàn thành')
+                cb.setProperty('weekly_task_key', task_key)
                 cb.stateChanged.connect(
-                    lambda state, key=task_key: self.store.set_weekly_done(key, state == Qt.Checked)
+                    lambda state, key=task_key: self.store.set_weekly_done(key, int(state) == int(Qt.Checked))
                 )
                 self.items_layout.addWidget(cb)
         self._building = False
@@ -1624,12 +1625,16 @@ def run_selftest(ctl, out_dir):
         weekly_test = WeeklyReminderPanel(again)
         weekly_boxes = weekly_test.findChildren(QCheckBox)
         check('Nhắc nhở trong tuần lấy công việc từ ghi chú ngày',
-              len(weekly_boxes) == 1 and 'Việc tuần cần kiểm tra' in weekly_boxes[0].text())
+              len(weekly_boxes) == 1 and 'Việc tuần cần kiểm tra' in weekly_boxes[0].text(),
+              f"checkboxes={len(weekly_boxes)} texts={[box.text() for box in weekly_boxes]}")
         if weekly_boxes:
+            weekly_task_key = weekly_boxes[0].property('weekly_task_key')
             weekly_boxes[0].setChecked(True)
-            weekly_task_key = f'{weekly_key}|0|Việc tuần cần kiểm tra'
+            QApplication.processEvents()
             check('Đánh dấu hoàn thành nhắc nhở tuần được lưu',
-                  again.is_weekly_done(weekly_task_key))
+                  bool(weekly_task_key) and again.is_weekly_done(weekly_task_key),
+                  f"key={weekly_task_key!r}")
+
         else:
             check('Đánh dấu hoàn thành nhắc nhở tuần được lưu', False)
         again.set_daily_note(weekly_key, '')
