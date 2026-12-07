@@ -1223,6 +1223,8 @@ class CantaloupeWindow(QMainWindow):
         self.weekly_panel = WeeklyReminderPanel(store)
         weekly_card.body.addWidget(self.weekly_panel, 1)
 
+        grid.addWidget(weekly_card, 0, 1, 3, 1)
+
         grid.addWidget(self.system_card, 3, 0, 1, 2)
 
         grid.setColumnStretch(0, 10)
