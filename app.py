@@ -670,14 +670,9 @@ class WeeklyReminderPanel(QWidget):
 
     def _set_task_done(self, task_key, checked):
         self.store.set_weekly_done(task_key, bool(checked))
-        done = sum(
-            1 for i in range(self.items_layout.count())
-            if isinstance((w := self.items_layout.itemAt(i).widget()), QCheckBox) and w.isChecked()
-        )
-        total = sum(
-            1 for i in range(self.items_layout.count())
-            if isinstance(self.items_layout.itemAt(i).widget(), QCheckBox)
-        )
+        checkboxes = self.findChildren(QCheckBox)
+        done = sum(1 for checkbox in checkboxes if checkbox.isChecked())
+        total = len(checkboxes)
         self.summary.setText(f'{done}/{total} việc hoàn thành trong tuần')
 
     def refresh(self):
