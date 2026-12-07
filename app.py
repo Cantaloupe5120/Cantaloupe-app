@@ -1050,7 +1050,7 @@ def make_calendar(store=None, parent=None):
         cal.currentPageChanged.connect(lambda *_: _refresh_note_marks(cal, store))
     return cal
 
-def apply_metricsdef apply_metrics(info, cpu_row, ram_row, disk_row, extra_label=None):
+def apply_metrics(info, cpu_row, ram_row, disk_row, extra_label=None):
     if not info.get('ok'):
         for r in (cpu_row, ram_row, disk_row):
             r.set(None)
