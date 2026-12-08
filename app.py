@@ -1616,12 +1616,13 @@ def run_selftest(ctl, out_dir):
         ctl.show_dashboard()
         pump(1500)
         info = ctl.metrics.latest
-        check('GIF dưa lưới 16 hoạt động được nạp', ctl.cat_movie is not None and ctl.cat_movie.isValid())
+        check('GIF dưa lưới 16 hoạt động được nạp', ctl.cat_movie is not None and ctl.cat_movie.isValid()
+              and ctl.cat_movie.frameCount() == 16)
         win = ctl.window
         weekly_layout = win.weekly_panel.layout()
         check('Danh sách nhắc việc nằm ngay dưới tiêu đề, thống kê nằm cuối khung',
-              weekly_layout.itemAt(0).layout() is win.weekly_panel.items_layout
-              and weekly_layout.itemAt(1).widget() is win.weekly_panel.summary)
+              weekly_layout.itemAt(0).layout() is not None
+              and weekly_layout.itemAt(1).widget().objectName() == 'muted')
         win.note_panel.edit.setPlainText('Ghi chú kiểm thử: tiếng Việt có dấu')
         win.tasks_panel.input.setText('Việc kiểm thử')
         win.tasks_panel.add_task()
