@@ -982,22 +982,69 @@ class NoteFloat(FloatingWidget):
 
 
 class NoteCalendarWidget(QCalendarWidget):
-    """Calendar paints note stickers against the actual QDate supplied by Qt."""
+    """Vẽ một biểu tượng dưa cho từng checkbox của đúng ngày đang hiển thị."""
     def __init__(self, store, parent=None):
         super().__init__(parent)
         self.note_store = store
+        # Khi thêm, xóa hoặc tích/bỏ tích công việc, vẽ lại sticker ngay lập tức.
+        self.note_store.tasksChanged.connect(lambda *_: self.updateCells())
 
-    def paintCell(self, painter, rect, date):
-        super().paintCell(painter, rect, date)
-        key = date.toString('yyyy-MM-dd')
-        if not self.note_store.get_daily_note(key).strip():
+    def task_states_for_date(self, date):
+        key = date.toString('yyyy-MM-dd') if isinstance(date, QDate) else str(date)
+        return [bool(task.get('done', False)) for task in self.note_store.get_tasks(key)]
+
+    @staticmethod
+    def _paint_task_melon(painter, x, y, size, done):
+        """Dưa xanh nguyên quả; dưa vàng bổ đôi nhìn từ mặt cắt."""
+        if size <= 0:
             return
         painter.save()
-        font = QFont('Segoe UI Emoji')
-        font.setPointSize(9)
-        painter.setFont(font)
-        painter.drawText(rect.adjusted(0, 1, -3, 0),
-                         Qt.AlignRight | Qt.AlignTop, '🍈')
+        if done:
+            # Vỏ xanh và phần ruột vàng của miếng dưa đã bổ.
+            painter.setPen(QColor('#286b38'))
+            painter.setBrush(QColor('#4d963f'))
+            painter.drawEllipse(x, y, size, size)
+            inset = max(1, size // 5)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QColor('#f3c84b'))
+            painter.drawEllipse(x + inset, y + inset,
+                                max(1, size - 2 * inset), max(1, size - 2 * inset))
+            if size >= 6:
+                painter.setBrush(QColor('#9a672c'))
+                dot = max(1, size // 7)
+                painter.drawEllipse(x + size // 2 - dot, y + size // 2 - dot,
+                                    dot * 2, dot * 2)
+        else:
+            # Quả nguyên màu xanh, có vài đường gân lưới đặc trưng.
+            painter.setPen(QColor('#286b38'))
+            painter.setBrush(QColor('#75b94c'))
+            painter.drawEllipse(x, y, size, size)
+            if size >= 6:
+                painter.setPen(QColor('#d7e9a6'))
+                painter.drawLine(x + size // 3, y + 1,
+                                 x + size // 3, y + size - 2)
+                painter.drawLine(x + 2 * size // 3, y + 1,
+                                 x + 2 * size // 3, y + size - 2)
+                painter.drawLine(x + 1, y + size // 2,
+                                 x + size - 2, y + size // 2)
+        painter.restore()
+
+    def paintCell(self, painter, rect, date):
+        # Dùng QDate Qt truyền vào, tuyệt đối không tự suy ngày từ hàng/cột.
+        super().paintCell(painter, rect, date)
+        states = self.task_states_for_date(date)
+        if not states:
+            return
+        gap = 1
+        available_width = max(1, rect.width() - 4)
+        icon_size = max(1, min(8, (available_width - (len(states) - 1) * gap) // len(states)))
+        total_width = len(states) * icon_size + (len(states) - 1) * gap
+        x = rect.right() - 3 - total_width + 1
+        y = rect.top() + 2
+        painter.save()
+        for done in states:
+            self._paint_task_melon(painter, x, y, icon_size, done)
+            x += icon_size + gap
         painter.restore()
 
 
@@ -1797,6 +1844,19 @@ def run_selftest(ctl, out_dir):
         check('Lịch vẽ sticker theo đúng QDate, không tính theo hàng/cột',
               isinstance(win.calendar, NoteCalendarWidget)
               and win.calendar.note_store is ctl.store)
+        sticker_test_date = QDate.currentDate().addDays(2)
+        sticker_test_key = sticker_test_date.toString('yyyy-MM-dd')
+        ctl.store.set_tasks([
+            {'text': 'Việc chưa làm', 'done': False},
+            {'text': 'Việc đã làm', 'done': True},
+            {'text': 'Việc chưa làm 2', 'done': False},
+        ], date_key=sticker_test_key)
+        QApplication.processEvents()
+        check('Sticker lịch có đúng một biểu tượng cho mỗi ô tích và đúng màu theo trạng thái',
+              win.calendar.task_states_for_date(sticker_test_date) == [False, True, False],
+              f"states={win.calendar.task_states_for_date(sticker_test_date)}")
+        ctl.store.set_tasks([], date_key=sticker_test_key)
+        QApplication.processEvents()
         weekly_layout = win.weekly_panel.layout()
         check('Danh sách nhắc việc nằm ngay dưới tiêu đề, thống kê nằm cuối khung',
               weekly_layout.itemAt(0).layout() is not None
