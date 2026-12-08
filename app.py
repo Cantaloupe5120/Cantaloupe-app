@@ -1126,8 +1126,9 @@ class DashboardImagePanel(QWidget):
                 self.movie = movie
                 self.image.setText('')
                 self.image.setMovie(movie)
-                self._scale_movie()
+                movie.frameChanged.connect(lambda *_: self._scale_movie())
                 movie.start()
+                self._scale_movie()
                 return
         pix = QPixmap(str(path))
         if pix.isNull():
@@ -1144,8 +1145,13 @@ class DashboardImagePanel(QWidget):
 
     def _scale_movie(self):
         if self.movie is not None and self.image.width() > 0 and self.image.height() > 0:
-            self.movie.setScaledSize(self.movie.currentPixmap().size().scaled(
-                self.image.size(), Qt.KeepAspectRatio))
+            source_size = self.movie.currentPixmap().size()
+            if source_size.isEmpty():
+                source_size = self.movie.frameRect().size()
+            if source_size.isEmpty():
+                self.movie.setScaledSize(self.image.size())
+            else:
+                self.movie.setScaledSize(source_size.scaled(self.image.size(), Qt.KeepAspectRatio))
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
