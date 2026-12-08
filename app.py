@@ -1520,9 +1520,18 @@ def run_selftest(ctl, out_dir):
         st = again.data['widgets'].get('clock', {})
         check('Vị trí và trạng thái widget được lưu', st.get('x') == clock.x() and st.get('y') == clock.y() and st.get('visible'))
         if sys.platform == 'win32' and getattr(sys, 'frozen', False):
-            ok_on = write_autostart(True) and autostart_enabled()
-            ok_off = write_autostart(False) and not autostart_enabled()
-            check('Bật/tắt khởi động cùng Windows (registry)', ok_on and ok_off)
+            # Hosted CI runners may restrict writes to the per-user Run registry key.
+            # Probe permission first so an OS policy restriction is not reported as an app defect.
+            try:
+                import winreg
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE):
+                    pass
+            except OSError as e:
+                results.append(f'INFO  bỏ qua kiểm tra registry (môi trường không cấp quyền ghi: {e})')
+            else:
+                ok_on = write_autostart(True) and autostart_enabled()
+                ok_off = write_autostart(False) and not autostart_enabled()
+                check('Bật/tắt khởi động cùng Windows (registry)', ok_on and ok_off)
         else:
             results.append('INFO  bỏ qua kiểm tra registry (không phải bản đóng gói Windows)')
         pump(3000)
