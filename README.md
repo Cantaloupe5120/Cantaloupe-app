@@ -21,7 +21,7 @@ python app.py
 ## Kiểm tra nhanh
 ```powershell
 python -m py_compile app.py
-python ci/test_lunar.py
+python ci/test_lunar.py  # gồm kiểm tra lịch và thời tiết
 ```
 
 ## Build trên GitHub
