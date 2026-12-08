@@ -401,7 +401,8 @@ def describe_aqi(value):
 
 def _forecast_day_label(value):
     try:
-        return datetime.fromisoformat(value).strftime('%a')
+        weekday = datetime.fromisoformat(value).weekday()
+        return ('T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN')[weekday]
     except (TypeError, ValueError):
         return '--'
 
@@ -863,7 +864,7 @@ class WeatherFloat(FloatingWidget):
         self.temp.setText(info['temp'])
         self.icon.setText(info.get('icon', ''))
         self.desc.setText(f"{info['desc']}  ·  {info['detail']}")
-        self.forecast.setText(info.get('air_text', '') + '\\n' + info.get('hourly_text', ''))
+        self.forecast.setText(info.get('air_text', '') + '\n' + info.get('hourly_text', ''))
         self.city.setText('📍 ' + self.ctl.store.data.get('city', ''))
 
 
@@ -1148,7 +1149,7 @@ class CantaloupeWindow(QMainWindow):
         self.weather_detail.setText(info['detail'])
         self.weather_air.setText('🌿  ' + info.get('air_text', 'Chưa có dữ liệu AQI'))
         self.weather_hours.setText('⏱  6 giờ tới: ' + info.get('hourly_text', 'Đang chờ dự báo'))
-        self.weather_days.setText('📅  7 ngày:\\n' + info.get('daily_text', 'Đang chờ dự báo'))
+        self.weather_days.setText('📅  7 ngày:\n' + info.get('daily_text', 'Đang chờ dự báo'))
         self.weather_card.title_label.setText('THỜI TIẾT  ·  ' + self.ctl.store.data['city'].upper())
 
     def on_metrics(self, info):
