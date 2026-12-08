@@ -1,5 +1,5 @@
 #define MyAppName "Cantaloupe App"
-#define MyAppVersion "3.0.0"
+#define MyAppVersion "3.1.0"
 #define MyAppPublisher "Cantaloupe"
 #define MyAppExeName "CantaloupeApp.exe"
 
