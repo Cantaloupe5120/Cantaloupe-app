@@ -2,7 +2,7 @@ name: Build Cantaloupe App Windows Installer
 
 on:
   push:
-    branches: [main, "feature/**"]
+    branches: [main]
   pull_request:
     branches: [main]
   workflow_dispatch:
