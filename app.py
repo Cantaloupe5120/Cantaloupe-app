@@ -1,18 +1,18 @@
 # -*- coding: utf-8 -*-
 """Cantaloupe App 3.0 - Matcha Edition (Windows 10/11)."""
 import sys, os, json, copy, time, random, threading, traceback, tempfile, math, base64
-import urllib.request, urllib.parse
+import urllib.request, urllib.parse, shutil
 from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer, QDate, QObject, Signal, QLocale, QPoint, QSize
-from PySide6.QtGui import QFont, QAction, QIcon, QPixmap, QMovie, QGuiApplication, QColor, QShortcut, QKeySequence
+from PySide6.QtGui import QFont, QAction, QIcon, QPixmap, QMovie, QGuiApplication, QColor, QShortcut, QKeySequence, QPainter, QTextCharFormat, QBrush
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QLabel, QPushButton, QFrame, QVBoxLayout, QHBoxLayout,
     QGridLayout, QProgressBar, QTextEdit, QLineEdit, QListWidget, QListWidgetItem, QCalendarWidget,
     QMessageBox, QInputDialog, QSizePolicy, QSystemTrayIcon, QMenu, QScrollArea, QCheckBox,
-    QGraphicsDropShadowEffect, QDialog,
+    QGraphicsDropShadowEffect, QDialog, QFileDialog, QStyledItemDelegate, QTableView,
 )
 
 try:
@@ -232,6 +232,7 @@ DEFAULT_DATA = {
     'daily_notes': {},
     'daily_tasks': {},
     'weekly_done': {},
+    'dashboard_image': '',
 }
 
 
@@ -275,6 +276,8 @@ class Store(QObject):
                 data['daily_tasks'] = {str(k): [{'text': str(t.get('text', '')), 'done': bool(t.get('done'))} for t in v if isinstance(t, dict)] for k, v in raw['daily_tasks'].items() if isinstance(v, list)}
             if isinstance(raw.get('weekly_done'), dict):
                 data['weekly_done'] = {str(k): bool(v) for k, v in raw['weekly_done'].items()}
+            if isinstance(raw.get('dashboard_image'), str):
+                data['dashboard_image'] = raw['dashboard_image']
             return data
         except Exception as e:
             log(f'Không đọc được data.json: {e}')
@@ -979,9 +982,16 @@ class NoteFloat(FloatingWidget):
 
 
 def _refresh_note_marks(cal, store):
-    from PySide6.QtGui import QTextCharFormat, QBrush
+    # Xóa định dạng cũ trong vùng lịch đang hiển thị trước, để sticker mất ngay khi xóa ghi chú.
+    first = QDate(cal.yearShown(), cal.monthShown(), 1)
+    start = first.addDays(-(first.dayOfWeek() - 1))
+    empty = QTextCharFormat()
+    for offset in range(42):
+        cal.setDateTextFormat(start.addDays(offset), empty)
     fmt = QTextCharFormat(); fmt.setForeground(QBrush(QColor('#2f7d32'))); fmt.setFontWeight(QFont.Bold)
-    for key in store.data.get('daily_notes', {}):
+    for key, note in store.data.get('daily_notes', {}).items():
+        if not str(note).strip():
+            continue
         try:
             y,m,d = map(int, key.split('-')); cal.setDateTextFormat(QDate(y,m,d), fmt)
         except Exception: pass
@@ -1004,7 +1014,11 @@ def make_calendar(store=None, parent=None):
     cal.setSelectedDate(QDate.currentDate())
     if store is not None:
         _refresh_note_marks(cal, store)
+        table = cal.findChild(QTableView)
+        if table is not None:
+            table.setItemDelegate(NoteDayDelegate(cal, store, table))
         cal.currentPageChanged.connect(lambda *_: _refresh_note_marks(cal, store))
+        cal.currentPageChanged.connect(lambda *_: table.viewport().update() if table is not None else None)
     return cal
 
 
@@ -1022,6 +1036,147 @@ def apply_metrics(info, cpu_row, ram_row, disk_row, extra_label=None):
     if extra_label is not None:
         others = info.get('others') or []
         extra_label.setText('Ổ khác:  ' + '   '.join(f'{n} {p:.0f}%' for n, p in others) if others else '')
+
+
+
+class DashboardImagePanel(QWidget):
+    """Khung ảnh cá nhân: chọn JPG/PNG/GIF, sao chép vào dữ liệu ứng dụng và tự lưu."""
+    def __init__(self, store, parent=None):
+        super().__init__(parent)
+        self.store = store
+        self.movie = None
+        self.pixmap = QPixmap()
+        self.setObjectName('dashboardImagePanel')
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(6)
+        actions = QHBoxLayout()
+        actions.addStretch()
+        self.choose_button = QPushButton('＋  Chọn ảnh')
+        self.choose_button.setObjectName('softButton')
+        self.choose_button.setToolTip('Chèn hoặc thay ảnh từ máy tính')
+        self.choose_button.clicked.connect(self.choose_image)
+        self.clear_button = QPushButton('×')
+        self.clear_button.setObjectName('softButton')
+        self.clear_button.setToolTip('Xóa ảnh đang dùng')
+        self.clear_button.setFixedWidth(32)
+        self.clear_button.clicked.connect(self.clear_image)
+        actions.addWidget(self.choose_button)
+        actions.addWidget(self.clear_button)
+        layout.addLayout(actions)
+        self.image = QLabel('Chọn ảnh từ máy tính để cá nhân hóa góc này  🍈')
+        self.image.setObjectName('dashboardImage')
+        self.image.setAlignment(Qt.AlignCenter)
+        self.image.setMinimumSize(0, 0)
+        self.image.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Expanding)
+        self.image.setWordWrap(True)
+        layout.addWidget(self.image, 1)
+        saved = self.store.data.get('dashboard_image', '')
+        if saved and Path(saved).is_file():
+            self.load_image(Path(saved))
+        else:
+            self.show_placeholder()
+
+    def show_placeholder(self):
+        self.movie = None
+        self.pixmap = QPixmap()
+        self.image.setMovie(None)
+        self.image.setPixmap(QPixmap())
+        self.image.setText('Chọn ảnh từ máy tính để cá nhân hóa góc này  🍈')
+
+    def choose_image(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self, 'Chọn ảnh cho Cantaloupe Dashboard', '',
+            'Ảnh và GIF (*.png *.jpg *.jpeg *.bmp *.webp *.gif);;Tất cả tệp (*.*)')
+        if not path:
+            return
+        source = Path(path)
+        try:
+            target_dir = data_dir() / 'dashboard_media'
+            target_dir.mkdir(parents=True, exist_ok=True)
+            target = target_dir / ('dashboard_image' + source.suffix.lower())
+            if source.resolve() != target.resolve():
+                shutil.copy2(str(source), str(target))
+            self.store.data['dashboard_image'] = str(target)
+            self.store.queue_save()
+            self.load_image(target)
+        except Exception as e:
+            QMessageBox.warning(self, 'Không thể chèn ảnh', f'Ứng dụng không thể lưu ảnh này.\\n{e}')
+
+    def clear_image(self):
+        old = self.store.data.get('dashboard_image', '')
+        self.store.data['dashboard_image'] = ''
+        self.store.queue_save()
+        self.show_placeholder()
+        try:
+            if old:
+                p = Path(old)
+                if p.is_file() and p.parent.name == 'dashboard_media':
+                    p.unlink()
+        except OSError:
+            pass
+
+    def load_image(self, path):
+        self.movie = None
+        self.image.setMovie(None)
+        self.pixmap = QPixmap()
+        if path.suffix.lower() == '.gif':
+            movie = QMovie(str(path))
+            if movie.isValid():
+                self.movie = movie
+                self.image.setText('')
+                self.image.setMovie(movie)
+                self._scale_movie()
+                movie.start()
+                return
+        pix = QPixmap(str(path))
+        if pix.isNull():
+            self.show_placeholder()
+            return
+        self.pixmap = pix
+        self.image.setText('')
+        self._scale_pixmap()
+
+    def _scale_pixmap(self):
+        if not self.pixmap.isNull() and self.image.width() > 0 and self.image.height() > 0:
+            self.image.setPixmap(self.pixmap.scaled(
+                self.image.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation))
+
+    def _scale_movie(self):
+        if self.movie is not None and self.image.width() > 0 and self.image.height() > 0:
+            self.movie.setScaledSize(self.movie.currentPixmap().size().scaled(
+                self.image.size(), Qt.KeepAspectRatio))
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._scale_pixmap()
+        self._scale_movie()
+
+
+class NoteDayDelegate(QStyledItemDelegate):
+    """Vẽ sticker dưa lưới ở góc phải trên ô ngày có ghi chú."""
+    def __init__(self, calendar, store, parent=None):
+        super().__init__(parent)
+        self.calendar = calendar
+        self.store = store
+
+    def paint(self, painter, option, index):
+        super().paint(painter, option, index)
+        if index.row() < 0 or index.column() < 0:
+            return
+        first = QDate(self.calendar.yearShown(), self.calendar.monthShown(), 1)
+        start = first.addDays(-(first.dayOfWeek() - 1))
+        date = start.addDays(index.row() * 7 + index.column())
+        key = date.toString('yyyy-MM-dd')
+        if not self.store.get_daily_note(key).strip():
+            return
+        painter.save()
+        font = QFont('Segoe UI Emoji')
+        font.setPointSize(9)
+        painter.setFont(font)
+        painter.drawText(option.rect.adjusted(0, 1, -3, 0),
+                         Qt.AlignRight | Qt.AlignTop, '🍈')
+        painter.restore()
 
 
 # ---------------------------------------------------------- Dashboard
@@ -1156,16 +1311,10 @@ class CantaloupeWindow(QMainWindow):
         self.weather_card.body.addWidget(city_btn, 0, Qt.AlignLeft)
         grid.addWidget(self.weather_card, 0, 0)
 
-        self.system_card = Card('SỨC KHỎE MÁY TÍNH', 'LIVE MONITOR')
-        self.cpu_row = MetricRow('CPU')
-        self.ram_row = MetricRow('RAM')
-        self.disk_row = MetricRow('Ổ ĐĨA')
-        self.disk_extra = QLabel('')
-        self.disk_extra.setObjectName('muted')
-        for w in (self.cpu_row, self.ram_row, self.disk_row, self.disk_extra):
-            self.system_card.body.addWidget(w)
-        self.system_card.body.addStretch()
-        grid.addWidget(self.system_card, 1, 1)
+        image_card = Card('GÓC ẢNH CỦA CẬU', 'CÁ NHÂN HÓA · CHỌN ẢNH TỪ MÁY TÍNH')
+        self.dashboard_image_panel = DashboardImagePanel(store)
+        image_card.body.addWidget(self.dashboard_image_panel, 1)
+        grid.addWidget(image_card, 0, 1)
 
         cal_card = Card('LỊCH CỦA MÌNH', 'CHỌN NGÀY BẤT KỲ')
         self.calendar = make_calendar(self.ctl.store, self)
