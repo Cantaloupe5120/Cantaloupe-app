@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
 """Cantaloupe App 3.0 - Matcha Edition (Windows 10/11)."""
-import sys, os, json, copy, time, random, threading, traceback, tempfile, math
+import sys, os, json, copy, time, random, threading, traceback, tempfile, math, base64
 import urllib.request, urllib.parse
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer, QDate, QObject, Signal, QLocale, QPoint
-from PySide6.QtGui import QFont, QAction, QIcon, QPixmap, QGuiApplication, QColor, QShortcut, QKeySequence
+from PySide6.QtCore import Qt, QTimer, QDate, QObject, Signal, QLocale, QPoint, QSize
+from PySide6.QtGui import QFont, QAction, QIcon, QPixmap, QMovie, QGuiApplication, QColor, QShortcut, QKeySequence
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QLabel, QPushButton, QFrame, QVBoxLayout, QHBoxLayout,
@@ -632,10 +632,11 @@ class WeeklyReminderPanel(QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         self.summary = QLabel('')
         self.summary.setObjectName('muted')
-        lay.addWidget(self.summary)
         self.items_layout = QVBoxLayout()
         self.items_layout.setSpacing(5)
-        lay.addLayout(self.items_layout)
+        lay.addLayout(self.items_layout, 1)
+        # Thống kê luôn nằm cuối khung; danh sách công việc bắt đầu ngay dưới tiêu đề.
+        lay.addWidget(self.summary)
         self.store.dailyNotesChanged.connect(lambda *_: self.refresh())
         self.refresh()
 
@@ -1112,7 +1113,12 @@ class CantaloupeWindow(QMainWindow):
         self.cat = ClickLabel()
         self.cat.setCursor(Qt.PointingHandCursor)
         cat_size = max(82, min(124, int(hero_height * (0.66 if compact else 0.72))))
-        if not ctl.cat.isNull():
+        if ctl.cat_movie is not None and ctl.cat_movie.isValid():
+            ctl.cat_movie.setScaledSize(QSize(cat_size, max(1, int(cat_size * 2 / 3))))
+            self.cat.setAlignment(Qt.AlignCenter)
+            self.cat.setMovie(ctl.cat_movie)
+            ctl.cat_movie.start()
+        elif not ctl.cat.isNull():
             self.cat.setPixmap(ctl.cat.scaled(cat_size, cat_size, Qt.KeepAspectRatio, Qt.SmoothTransformation))
         self.cat.setFixedSize(cat_size, cat_size)
         self.cat.clicked.connect(self.next_message)
@@ -1324,6 +1330,22 @@ class Controller(QObject):
         self.metrics = Metrics()
         self.weather = WeatherService(self.store)
         self.cat = QPixmap(str(resource_path('assets/cantaloupe.png')))
+        self.cat_movie = None
+        # GIF được đóng gói cùng thư mục assets; giải mã vào AppData để QMovie đọc ổn định cả khi chạy EXE.
+        try:
+            gif_b64 = resource_path('assets/cantaloupe_mascot.gif.b64')
+            if gif_b64.is_file():
+                runtime_gif = data_dir() / 'cantaloupe_mascot.gif'
+                runtime_gif.write_bytes(base64.b64decode(gif_b64.read_text(encoding='ascii').strip()))
+                movie = QMovie(str(runtime_gif))
+                if movie.isValid():
+                    self.cat_movie = movie
+                else:
+                    log('GIF mascot không hợp lệ; dùng ảnh tĩnh dự phòng')
+            else:
+                log('Không tìm thấy GIF mascot; dùng ảnh tĩnh dự phòng')
+        except Exception as e:
+            log(f'Không thể nạp GIF mascot: {e}')
         self.icon = QIcon(self.cat) if not self.cat.isNull() else QIcon()
         self.window = CantaloupeWindow(self)
         self.widgets = {}
