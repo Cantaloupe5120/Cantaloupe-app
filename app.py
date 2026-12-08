@@ -21,7 +21,7 @@ except ImportError:  # pragma: no cover
     psutil = None
 
 APP_NAME = 'Cantaloupe App'
-VERSION = '3.0.0'
+VERSION = '3.1.0'
 PIPE_NAME = 'CantaloupeAppSingleton-v3'
 RUN_KEY = r'Software\Microsoft\Windows\CurrentVersion\Run'
 RUN_NAME = 'CantaloupeApp'
@@ -379,23 +379,127 @@ def describe_weather(code):
     return 'Thời tiết thay đổi', '🌤️'
 
 
+def describe_aqi(value):
+    """Map US AQI to Vietnamese health guidance."""
+    if value is None:
+        return 'Chưa có dữ liệu AQI'
+    value = int(round(value))
+    if value <= 50:
+        label = 'Tốt'
+    elif value <= 100:
+        label = 'Trung bình'
+    elif value <= 150:
+        label = 'Không tốt cho nhóm nhạy cảm'
+    elif value <= 200:
+        label = 'Kém'
+    elif value <= 300:
+        label = 'Rất kém'
+    else:
+        label = 'Nguy hại'
+    return f'AQI {value} · {label}'
+
+
+def _forecast_day_label(value):
+    try:
+        return datetime.fromisoformat(value).strftime('%a')
+    except (TypeError, ValueError):
+        return '--'
+
+
 def fetch_weather(city):
     def get(url, params):
         req = urllib.request.Request(url + '?' + urllib.parse.urlencode(params),
-                                     headers={'User-Agent': 'CantaloupeApp/3.0'})
-        with urllib.request.urlopen(req, timeout=8) as r:
+                                     headers={'User-Agent': 'CantaloupeApp/3.1'})
+        with urllib.request.urlopen(req, timeout=10) as r:
             return json.loads(r.read().decode('utf-8'))
+
     geo = get('https://geocoding-api.open-meteo.com/v1/search',
               {'name': city, 'count': 1, 'language': 'vi', 'format': 'json'})
     place = (geo.get('results') or [None])[0]
     if not place:
-        return {'ok': False, 'temp': '--°C', 'desc': 'Không tìm thấy địa điểm', 'detail': 'Kiểm tra tên thành phố', 'icon': '❓'}
-    wx = get('https://api.open-meteo.com/v1/forecast',
-             {'latitude': place['latitude'], 'longitude': place['longitude'], 'timezone': 'auto',
-              'current': 'temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m'}).get('current', {})
-    desc, icon = describe_weather(int(wx.get('weather_code', 0)))
-    return {'ok': True, 'temp': f"{round(wx.get('temperature_2m', 0))}°C", 'desc': desc, 'icon': icon,
-            'detail': f"Độ ẩm {wx.get('relative_humidity_2m', '--')}%  ·  Gió {wx.get('wind_speed_10m', '--')} km/h"}
+        return {'ok': False, 'temp': '--°C', 'desc': 'Không tìm thấy địa điểm',
+                'detail': 'Kiểm tra tên thành phố', 'icon': '❓',
+                'hourly_text': '', 'daily_text': '', 'air_text': 'Chưa có dữ liệu AQI'}
+
+    params = {
+        'latitude': place['latitude'], 'longitude': place['longitude'], 'timezone': 'auto',
+        'forecast_days': 7,
+        'current': 'temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m,uv_index',
+        'hourly': 'temperature_2m,apparent_temperature,precipitation_probability,weather_code',
+        'daily': 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max'
+    }
+    payload = get('https://api.open-meteo.com/v1/forecast', params)
+    current = payload.get('current') or {}
+    hourly = payload.get('hourly') or {}
+    daily = payload.get('daily') or {}
+    code = int(current.get('weather_code', 0))
+    desc, icon = describe_weather(code)
+
+    # Show the next six forecast hours, starting at the current local hour.
+    times = hourly.get('time') or []
+    temps = hourly.get('temperature_2m') or []
+    feels = hourly.get('apparent_temperature') or []
+    rains = hourly.get('precipitation_probability') or []
+    codes = hourly.get('weather_code') or []
+    current_time = str(current.get('time') or '')
+    first = next((i for i, t in enumerate(times) if t >= current_time), 0)
+    hours = []
+    for i in range(first, min(first + 6, len(times))):
+        hdesc, hicon = describe_weather(int(codes[i] if i < len(codes) else 0))
+        temp = round(temps[i]) if i < len(temps) and temps[i] is not None else '--'
+        rain = int(rains[i]) if i < len(rains) and rains[i] is not None else 0
+        hours.append(f"{times[i][-5:-3]}h {temp}° {hicon} {rain}%")
+    hourly_text = '  ·  '.join(hours) if hours else 'Chưa có dự báo theo giờ'
+
+    days = []
+    dates = daily.get('time') or []
+    highs = daily.get('temperature_2m_max') or []
+    lows = daily.get('temperature_2m_min') or []
+    rainmax = daily.get('precipitation_probability_max') or []
+    daycodes = daily.get('weather_code') or []
+    for i, date in enumerate(dates[:7]):
+        ddesc, dicon = describe_weather(int(daycodes[i] if i < len(daycodes) else 0))
+        hi = round(highs[i]) if i < len(highs) and highs[i] is not None else '--'
+        lo = round(lows[i]) if i < len(lows) and lows[i] is not None else '--'
+        rain = int(rainmax[i]) if i < len(rainmax) and rainmax[i] is not None else 0
+        days.append(f"{_forecast_day_label(date)} {dicon} {hi}/{lo}° · mưa {rain}%")
+    daily_text = '\n'.join(days) if days else 'Chưa có dự báo 7 ngày'
+
+    air_text = 'Chưa có dữ liệu AQI'
+    try:
+        air = get('https://air-quality-api.open-meteo.com/v1/air-quality', {
+            'latitude': place['latitude'], 'longitude': place['longitude'],
+            'timezone': 'auto', 'current': 'us_aqi,pm2_5,pm10'
+        }).get('current') or {}
+        aqi = air.get('us_aqi')
+        pm25 = air.get('pm2_5')
+        pm10 = air.get('pm10')
+        air_text = describe_aqi(aqi)
+        if pm25 is not None:
+            air_text += f" · PM2.5 {pm25} µg/m³"
+        if pm10 is not None:
+            air_text += f" · PM10 {pm10} µg/m³"
+    except Exception:
+        # Forecast remains useful even when the optional air-quality endpoint is unavailable.
+        pass
+
+    feels_like = current.get('apparent_temperature')
+    uv = current.get('uv_index')
+    humidity = current.get('relative_humidity_2m', '--')
+    wind = current.get('wind_speed_10m', '--')
+    detail_parts = [f'Độ ẩm {humidity}%', f'Gió {wind} km/h']
+    if feels_like is not None:
+        detail_parts.insert(0, f'Cảm giác {round(feels_like)}°C')
+    if uv is not None:
+        detail_parts.append(f'UV {round(uv, 1)}')
+    return {
+        'ok': True, 'city_name': place.get('name', city),
+        'temp': f"{round(current.get('temperature_2m', 0))}°C",
+        'desc': desc, 'icon': icon, 'detail': '  ·  '.join(detail_parts),
+        'hourly_text': hourly_text, 'daily_text': daily_text, 'air_text': air_text,
+        'feels_like': feels_like, 'uv_index': uv,
+        'rain_now': current.get('precipitation')
+    }
 
 
 class WeatherService(QObject):
@@ -747,7 +851,11 @@ class WeatherFloat(FloatingWidget):
         self.desc.setWordWrap(True)
         self.city = QLabel('')
         self.city.setObjectName('floatSub')
+        self.forecast = QLabel('')
+        self.forecast.setObjectName('floatSub')
+        self.forecast.setWordWrap(True)
         self.body.addWidget(self.desc)
+        self.body.addWidget(self.forecast)
         self.body.addWidget(self.city)
         self.on_weather(ctl.weather.latest)
 
@@ -755,6 +863,7 @@ class WeatherFloat(FloatingWidget):
         self.temp.setText(info['temp'])
         self.icon.setText(info.get('icon', ''))
         self.desc.setText(f"{info['desc']}  ·  {info['detail']}")
+        self.forecast.setText(info.get('air_text', '') + '\\n' + info.get('hourly_text', ''))
         self.city.setText('📍 ' + self.ctl.store.data.get('city', ''))
 
 
@@ -933,7 +1042,7 @@ class CantaloupeWindow(QMainWindow):
         outer.addLayout(grid, 1)
 
         self.weather_card = Card('THỜI TIẾT', store.data['city'].upper())
-        self.weather_card.setMinimumHeight(215)
+        self.weather_card.setMinimumHeight(330)
         wrow = QHBoxLayout()
         self.weather_temp = QLabel('…')
         self.weather_temp.setObjectName('weatherTemp')
@@ -949,6 +1058,18 @@ class CantaloupeWindow(QMainWindow):
         self.weather_detail.setObjectName('muted')
         self.weather_card.body.addWidget(self.weather_desc)
         self.weather_card.body.addWidget(self.weather_detail)
+        self.weather_air = QLabel('')
+        self.weather_air.setObjectName('muted')
+        self.weather_air.setWordWrap(True)
+        self.weather_hours = QLabel('')
+        self.weather_hours.setObjectName('muted')
+        self.weather_hours.setWordWrap(True)
+        self.weather_days = QLabel('')
+        self.weather_days.setObjectName('muted')
+        self.weather_days.setWordWrap(True)
+        self.weather_card.body.addWidget(self.weather_air)
+        self.weather_card.body.addWidget(self.weather_hours)
+        self.weather_card.body.addWidget(self.weather_days)
         city_btn = QPushButton('Đổi thành phố')
         city_btn.setObjectName('softButton')
         city_btn.clicked.connect(self.change_city)
@@ -1025,6 +1146,9 @@ class CantaloupeWindow(QMainWindow):
         self.weather_icon.setText(info.get('icon', ''))
         self.weather_desc.setText(info['desc'])
         self.weather_detail.setText(info['detail'])
+        self.weather_air.setText('🌿  ' + info.get('air_text', 'Chưa có dữ liệu AQI'))
+        self.weather_hours.setText('⏱  6 giờ tới: ' + info.get('hourly_text', 'Đang chờ dự báo'))
+        self.weather_days.setText('📅  7 ngày:\\n' + info.get('daily_text', 'Đang chờ dự báo'))
         self.weather_card.title_label.setText('THỜI TIẾT  ·  ' + self.ctl.store.data['city'].upper())
 
     def on_metrics(self, info):
