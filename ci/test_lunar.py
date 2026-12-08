@@ -6,6 +6,9 @@ compile(s, 'app.py', 'exec')
 assert "'daily_notes': {}" in s
 assert 'def set_daily_note' in s and 'def get_daily_note' in s
 assert 'cal.clicked.connect' in s and '_refresh_note_marks' in s
+assert 'def task_states_for_date' in s
+assert 'self.note_store.get_tasks(key)' in s
+assert 'def _paint_task_melon' in s
 assert 'lunar_date(now.date())' in s and 'solar_to_lunar' in s
 # Validate known Vietnam lunar New Year dates by extracting only pure conversion functions.
 mod=ast.parse(s)
