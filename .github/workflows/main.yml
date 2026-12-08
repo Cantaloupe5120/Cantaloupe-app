@@ -9,6 +9,7 @@ on:
       - feature/calendar-date-sync
       - fix/dashboard-layout-date-today
       - fix/restore-weekly-reminders
+      - feature/mascot-gif-weekly-layout
 
 permissions:
   contents: read
