@@ -1,0 +1,65 @@
+name: Build Cantaloupe App Windows Installer
+
+on:
+  push:
+    branches: [main, "feature/**"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pyinstaller
+
+      - name: Compile and run source regression tests
+        shell: pwsh
+        run: |
+          python -m py_compile app.py
+          python ci/test_lunar.py
+
+      - name: Build Windows application
+        shell: pwsh
+        run: |
+          pyinstaller --noconfirm --clean --windowed --onedir --name CantaloupeApp --icon assets/cantaloupe.ico --add-data "assets;assets" app.py
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco install innosetup --yes --no-progress
+
+      - name: Run packaged UI self-test
+        shell: pwsh
+        run: |
+          ./ci/run_selftest.ps1 -Exe "$PWD\dist\CantaloupeApp\CantaloupeApp.exe" -OutDir "$PWD\test-output\app"
+
+      - name: Compile installer
+        shell: pwsh
+        run: |
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" CantaloupeApp.iss
+
+      - name: Upload installer and diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Cantaloupe-App-Windows-\${{ github.run_number }}
+          path: |
+            release/Cantaloupe_Setup.exe
+            test-output/app/**
+          if-no-files-found: warn
