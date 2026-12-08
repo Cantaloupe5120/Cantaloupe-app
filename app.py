@@ -1776,6 +1776,10 @@ def run_selftest(ctl, out_dir):
         check('GIF dưa lưới 16 hoạt động được nạp', ctl.cat_movie is not None and ctl.cat_movie.isValid()
               and ctl.cat_movie.frameCount() == 16)
         win = ctl.window
+        check('Khung ảnh cá nhân hóa hiển thị trên Dashboard', hasattr(win, 'dashboard_image_panel'))
+        cal_table = win.calendar.findChild(QTableView)
+        check('Lịch dùng bộ vẽ sticker dưa lưới cho ngày có ghi chú',
+              cal_table is not None and isinstance(cal_table.itemDelegate(), NoteDayDelegate))
         weekly_layout = win.weekly_panel.layout()
         check('Danh sách nhắc việc nằm ngay dưới tiêu đề, thống kê nằm cuối khung',
               weekly_layout.itemAt(0).layout() is not None
