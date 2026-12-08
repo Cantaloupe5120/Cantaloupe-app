@@ -1432,7 +1432,9 @@ class CantaloupeWindow(QMainWindow):
         self.weather_card.title_label.setText('THỜI TIẾT  ·  ' + self.ctl.store.data['city'].upper())
 
     def on_metrics(self, info):
-        apply_metrics(info, self.cpu_row, self.ram_row, self.disk_row, self.disk_extra)
+        # Dashboard dành ô giữa cho khung ảnh; số liệu máy tính vẫn có trong widget nổi.
+        if hasattr(self, 'cpu_row'):
+            apply_metrics(info, self.cpu_row, self.ram_row, self.disk_row, self.disk_extra)
 
     def change_city(self):
         city, ok = QInputDialog.getText(self, 'Địa điểm thời tiết', 'Nhập tên thành phố:',
