@@ -1,11 +1,12 @@
-# Cantaloupe App 3.0.0 — Matcha Edition
+# Cantaloupe App 3.1.0 — Matcha Edition
 
 Ứng dụng desktop Windows 10/11 (64-bit), viết bằng Python + PySide6.
 
 ## Tính năng
 - Dashboard matcha, đồng hồ, ngày dương lịch và **âm lịch Việt Nam (UTC+7)**.
 - Lịch tháng tiếng Việt; bấm vào một ngày để thêm/chỉnh sửa ghi chú công việc. Lưu riêng từng ngày; xóa nội dung để bỏ ghi chú; ngày có ghi chú được tô xanh/in đậm.
-- Đồng hồ, thời tiết, theo dõi CPU/RAM/ổ đĩa, ghi chú nhanh, To-do và các widget nổi độc lập.
+- Thời tiết mở rộng từ Open-Meteo: hiện tại, cảm giác như, UV, dự báo 6 giờ, dự báo 7 ngày, xác suất mưa và chất lượng không khí AQI/PM2.5/PM10.
+- Đồng hồ, theo dõi CPU/RAM/ổ đĩa, ghi chú nhanh, To-do và các widget nổi độc lập.
 - Tự lưu dữ liệu, khay hệ thống và tùy chọn khởi động cùng Windows.
 
 ## Bảo toàn dữ liệu bản Mochi
@@ -37,3 +38,4 @@ Workflow Windows CI sẽ cài dependencies, compile-check, kiểm tra chuyển �
 - `CantaloupeApp.iss`: cấu hình installer.
 - `.github/workflows/build-windows.yml`: pipeline build.
 - `ci/test_lunar.py`: kiểm tra cú pháp và các mốc Tết âm lịch đã biết.
+- `ci/test_weather.py`: kiểm tra cấu trúc dữ liệu dự báo và phân loại AQI.
