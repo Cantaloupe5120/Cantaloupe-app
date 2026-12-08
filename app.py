@@ -981,6 +981,26 @@ class NoteFloat(FloatingWidget):
         self.body.addWidget(self.panel)
 
 
+class NoteCalendarWidget(QCalendarWidget):
+    """Calendar paints note stickers against the actual QDate supplied by Qt."""
+    def __init__(self, store, parent=None):
+        super().__init__(parent)
+        self.note_store = store
+
+    def paintCell(self, painter, rect, date):
+        super().paintCell(painter, rect, date)
+        key = date.toString('yyyy-MM-dd')
+        if not self.note_store.get_daily_note(key).strip():
+            return
+        painter.save()
+        font = QFont('Segoe UI Emoji')
+        font.setPointSize(9)
+        painter.setFont(font)
+        painter.drawText(rect.adjusted(0, 1, -3, 0),
+                         Qt.AlignRight | Qt.AlignTop, '🍈')
+        painter.restore()
+
+
 def _refresh_note_marks(cal, store):
     # Xóa định dạng cũ trong vùng lịch đang hiển thị trước, để sticker mất ngay khi xóa ghi chú.
     first = QDate(cal.yearShown(), cal.monthShown(), 1)
@@ -1003,9 +1023,10 @@ def _edit_calendar_note(parent, cal, store, date):
     if ok:
         store.set_daily_note(key, value)
         _refresh_note_marks(cal, store)
+        cal.updateCells()
 
 def make_calendar(store=None, parent=None):
-    cal = QCalendarWidget()
+    cal = NoteCalendarWidget(store) if store is not None else QCalendarWidget()
     cal.setLocale(QLocale(QLocale.Language.Vietnamese, QLocale.Country.Vietnam))
     cal.setGridVisible(False)
     cal.setFirstDayOfWeek(Qt.Monday)
@@ -1014,11 +1035,7 @@ def make_calendar(store=None, parent=None):
     cal.setSelectedDate(QDate.currentDate())
     if store is not None:
         _refresh_note_marks(cal, store)
-        table = cal.findChild(QTableView)
-        if table is not None:
-            table.setItemDelegate(NoteDayDelegate(cal, store, table))
-        cal.currentPageChanged.connect(lambda *_: _refresh_note_marks(cal, store))
-        cal.currentPageChanged.connect(lambda *_: table.viewport().update() if table is not None else None)
+        cal.currentPageChanged.connect(lambda *_: cal.updateCells())
     return cal
 
 
