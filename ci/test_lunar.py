@@ -17,3 +17,5 @@ assert ns['solar_to_lunar'](17,2,2026)[:3] == (1,1,2026), ns['solar_to_lunar'](1
 assert ns['solar_to_lunar'](29,1,2025)[:3] == (1,1,2025), ns['solar_to_lunar'](29,1,2025)
 assert ns['solar_to_lunar'](10,2,2024)[:3] == (1,1,2024), ns['solar_to_lunar'](10,2,2024)
 print('PASS: syntax, daily notes, calendar marks, lunar New Year conversion')
+import runpy
+runpy.run_path('ci/test_weather.py')
