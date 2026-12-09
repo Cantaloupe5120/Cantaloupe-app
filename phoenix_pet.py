@@ -127,6 +127,17 @@ window.__phoenixStatus = "loading-three";
     const pivot = new THREE.Group();
     scene.add(pivot);
     const clock = new THREE.Clock();
+    // The imported phoenix faces +X in its authored pose. Keep its nose
+    // aligned with the actual desktop flight vector, using a smooth turn.
+    let desiredHeading = 0;
+    let currentHeading = 0;
+    let turnAmount = 0;
+    let neckBones = [];
+    window.__phoenixSetHeading = function(dx, dy) {
+      if (Math.abs(dx) + Math.abs(dy) < 0.01) return;
+      // Qt screen Y grows downward; Three.js world Y grows upward.
+      desiredHeading = Math.atan2(-dy, dx);
+    };
     const binary = atob("__GLB_BASE64__");
     const buffer = new ArrayBuffer(binary.length);
     const bytes = new Uint8Array(buffer);
@@ -135,6 +146,12 @@ window.__phoenixStatus = "loading-three";
     const loader = new THREE.GLTFLoader();
     loader.parse(buffer, "", function(gltf){
       bird = gltf.scene;
+      // Cache the neck chain for a subtle anticipatory head turn layered
+      // over the GLB's own wing/body animation.
+      ["b_Neck_0_03", "b_Neck_1_04", "b_Neck_2_05", "b_Head_06"].forEach(name => {
+        const bone = bird.getObjectByName(name);
+        if (bone) neckBones.push(bone);
+      });
       // 1) Normalize the GLB itself first (not the flight pivot).
       const targetSize = 2.0;
       let box = new THREE.Box3().setFromObject(bird);
@@ -215,8 +232,32 @@ window.__phoenixStatus = "loading-three";
       const dt=clock.getDelta();
       if(mixer) mixer.update(dt);
       if(bird){
-        pivot.rotation.y += 0.003;
-        pivot.rotation.z = Math.sin(performance.now()*0.0008)*0.035;
+        // Shortest-path angular interpolation prevents sudden flips at +/-PI.
+        const angleDelta = Math.atan2(
+          Math.sin(desiredHeading - currentHeading),
+          Math.cos(desiredHeading - currentHeading)
+        );
+        currentHeading += angleDelta * Math.min(1, dt * 5.5);
+        turnAmount = Math.max(-1, Math.min(1, angleDelta * 2.2));
+        pivot.rotation.z = currentHeading;
+        // A tiny neck/head lead makes the phoenix look where it is going
+        // just before the body completes its turn, without replacing its rig.
+        if (neckBones.length) {
+          const headLead = Math.max(-0.16, Math.min(0.16, turnAmount * 0.16));
+          const headTurn = new THREE.Quaternion().setFromAxisAngle(
+            new THREE.Vector3(0, 0, 1), headLead
+          );
+          neckBones.forEach((bone, index) => {
+            const influence = index === neckBones.length - 1 ? 1.0 : 0.55;
+            bone.quaternion.multiply(
+              new THREE.Quaternion().setFromAxisAngle(
+                new THREE.Vector3(0, 0, 1), headLead * influence
+              )
+            );
+          });
+        }
+        // Gentle banking while changing direction.
+        pivot.rotation.x = Math.max(-0.10, Math.min(0.10, -turnAmount * 0.045));
       }
       renderer.render(scene,camera);
     }
@@ -347,6 +388,15 @@ window.__phoenixStatus = "loading-three";
         if move_y == 0 and dy:
             move_y = 1 if dy > 0 else -1
         self.move(p.x() + move_x, p.y() + move_y)
+        self._sync_flight_heading(dx, dy)
+
+    def _sync_flight_heading(self, dx, dy):
+        # Pass the real desktop movement vector to the WebGL scene. The
+        # viewer eases the turn so the phoenix's head never points backward.
+        self.view.page().runJavaScript(
+            "window.__phoenixSetHeading && window.__phoenixSetHeading(%s,%s)" %
+            (float(dx), float(dy))
+        )
 
     def mousePressEvent(self, event):
         if event.button() == Qt.LeftButton:
@@ -360,7 +410,11 @@ window.__phoenixStatus = "loading-three";
 
     def mouseMoveEvent(self, event):
         if self._dragging and (event.buttons() & Qt.LeftButton):
-            self.move(event.globalPosition().toPoint() - self._drag_offset)
+            next_pos = event.globalPosition().toPoint() - self._drag_offset
+            delta = next_pos - self.pos()
+            self.move(next_pos)
+            if delta.x() or delta.y():
+                self._sync_flight_heading(delta.x(), delta.y())
             event.accept()
             return
         super().mouseMoveEvent(event)
