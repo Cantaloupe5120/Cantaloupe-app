@@ -767,6 +767,47 @@ class Metrics(QObject):
 
 
 # ------------------------------------------------------------ thời tiết
+
+def weather_chibi_pixmap(icon, size=64):
+    """Tạo icon thời tiết chibi 3D bằng SVG gradient, đồng bộ trên Dashboard và widget."""
+    kind = {
+        '☀️': 'sun', '🌤️': 'partly', '☁️': 'cloud', '🌫️': 'fog',
+        '🌦️': 'drizzle', '🌧️': 'rain', '❄️': 'snow', '⛈️': 'storm',
+        '❓': 'cloud'
+    }.get(icon, 'partly')
+    sun = """<g filter="url(#shadow)"><circle cx="66" cy="61" r="29" fill="url(#sun)"/><path d="M66 20v-8 M66 102v-8 M25 61h-8 M115 61h-8 M37 32l-6-6 M101 96l-6-6 M95 32l6-6 M31 96l6-6" stroke="#f5a623" stroke-width="8" stroke-linecap="round"/><path d="M53 59q5-7 10 0 M72 59q5-7 10 0" fill="none" stroke="#75432d" stroke-width="3.5" stroke-linecap="round"/><ellipse cx="66" cy="69" rx="5" ry="4" fill="#e97864"/><ellipse cx="48" cy="68" rx="6" ry="3.5" fill="#ff9a91"/><ellipse cx="84" cy="68" rx="6" ry="3.5" fill="#ff9a91"/></g>"""
+    cloud = """<g filter="url(#shadow)"><path d="M30 91C14 91 8 80 12 66c3-12 14-18 26-16 3-20 21-31 39-24 11 4 17 13 18 25 17-3 31 8 31 23 0 11-9 19-23 19Z" fill="url(#cloud)" stroke="#c7d5ed" stroke-width="2"/><path d="M43 69q5-7 10 0 M78 69q5-7 10 0" fill="none" stroke="#60483f" stroke-width="3.5" stroke-linecap="round"/><path d="M59 77q7 8 14 0" fill="none" stroke="#d97778" stroke-width="3.5" stroke-linecap="round"/><ellipse cx="37" cy="77" rx="6" ry="3.5" fill="#ffaaa5"/><ellipse cx="94" cy="77" rx="6" ry="3.5" fill="#ffaaa5"/></g>"""
+    rain = """<g><path d="M37 91l-7 14 M66 94l-7 17 M95 91l-7 14" stroke="#5bb9ef" stroke-width="8" stroke-linecap="round" filter="url(#shadow)"/></g>"""
+    snow = """<g fill="none" stroke="#83c9f4" stroke-width="3" stroke-linecap="round"><path d="M35 103v-13m-6 6h12m-10-10l8 8m0-8l-8 8 M66 111V98m-6 6h12m-10-10l8 8m0-8l-8 8 M97 103V90m-6 6h12m-10-10l8 8m0-8l-8 8"/></g>"""
+    lightning = """<path d="M70 91l-16 22h13l-5 18 27-29H74l8-11Z" fill="url(#bolt)" stroke="#e5a52b" stroke-width="2" stroke-linejoin="round" filter="url(#shadow)"/>"""
+    fog = """<g stroke="#a9bfd2" stroke-width="5" stroke-linecap="round" opacity=".95"><path d="M22 101h83 M31 112h68 M42 123h48"/></g>"""
+    if kind == 'sun':
+        art = sun
+    elif kind == 'partly':
+        art = sun + cloud
+    else:
+        art = cloud + (rain if kind in ('rain', 'drizzle') else snow if kind == 'snow' else lightning if kind == 'storm' else fog if kind == 'fog' else '')
+    svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 132 132">
+    <defs>
+      <radialGradient id="sun" cx="32%" cy="25%"><stop stop-color="#fff9b8"/><stop offset=".55" stop-color="#ffd65c"/><stop offset="1" stop-color="#f5a928"/></radialGradient>
+      <linearGradient id="cloud" x2=".2" y2="1"><stop stop-color="#fff"/><stop offset=".55" stop-color="#eef5ff"/><stop offset="1" stop-color="#b9c9e8"/></linearGradient>
+      <linearGradient id="bolt" x2=".8" y2="1"><stop stop-color="#fff17b"/><stop offset="1" stop-color="#ffad35"/></linearGradient>
+      <filter id="shadow" x="-30%" y="-30%" width="160%" height="170%"><feGaussianBlur in="SourceAlpha" stdDeviation="3"/><feOffset dy="4"/><feComponentTransfer><feFuncA type="linear" slope=".22"/></feComponentTransfer><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    </defs>{art}</svg>'''
+    pix = QPixmap()
+    pix.loadFromData(svg.encode('utf-8'), 'SVG')
+    return pix.scaled(size, size, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+
+
+def set_weather_chibi(label, icon, size=64):
+    pix = weather_chibi_pixmap(icon, size)
+    if not pix.isNull():
+        label.setPixmap(pix)
+    else:
+        label.setText(icon)
+
+
+
 def describe_weather(code):
     if code == 0:
         return 'Trời quang', '☀️'
@@ -1274,8 +1315,9 @@ class WeatherFloat(FloatingWidget):
         row = QHBoxLayout()
         self.temp = QLabel('…')
         self.temp.setObjectName('floatMain')
-        self.icon = QLabel('🌤️')
+        self.icon = QLabel()
         self.icon.setObjectName('weatherIconSmall')
+        self.icon.setFixedSize(52, 52)
         row.addWidget(self.temp)
         row.addStretch()
         row.addWidget(self.icon)
@@ -1291,7 +1333,7 @@ class WeatherFloat(FloatingWidget):
 
     def on_weather(self, info):
         self.temp.setText(info['temp'])
-        self.icon.setText(info.get('icon', ''))
+        set_weather_chibi(self.icon, info.get('icon', '🌤️'), 48)
         self.desc.setText(f"{info['desc']}  ·  {info['detail']}")
         self.city.setText('📍 ' + self.ctl.store.data.get('city', ''))
 
@@ -1398,7 +1440,7 @@ class NoteCalendarWidget(QCalendarWidget):
             return
         gap = 1
         available_width = max(1, rect.width() - 4)
-        icon_size = max(1, min(8, (available_width - (len(states) - 1) * gap) // len(states)))
+        icon_size = max(5, min(12, (available_width - (len(states) - 1) * gap) // len(states)))
         total_width = len(states) * icon_size + (len(states) - 1) * gap
         x = rect.right() - 3 - total_width + 1
         y = rect.top() + 2
@@ -1724,8 +1766,9 @@ class CantaloupeWindow(QMainWindow):
         wrow = QHBoxLayout()
         self.weather_temp = QLabel('…')
         self.weather_temp.setObjectName('weatherTemp')
-        self.weather_icon = QLabel('🌤️')
+        self.weather_icon = QLabel()
         self.weather_icon.setObjectName('weatherIcon')
+        self.weather_icon.setFixedSize(76, 76)
         wrow.addWidget(self.weather_temp)
         wrow.addStretch()
         wrow.addWidget(self.weather_icon)
@@ -1851,7 +1894,7 @@ class CantaloupeWindow(QMainWindow):
 
     def on_weather(self, info):
         self.weather_temp.setText(info['temp'])
-        self.weather_icon.setText(info.get('icon', ''))
+        set_weather_chibi(self.weather_icon, info.get('icon', '🌤️'), 72)
         self.weather_desc.setText(info['desc'])
         self.weather_detail.setText(info['detail'])
         self.weather_card.title_label.setText('THỜI TIẾT  ·  ' + self.ctl.store.data['city'].upper())
