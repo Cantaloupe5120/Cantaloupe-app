@@ -2390,6 +2390,18 @@ def run_selftest(ctl, out_dir):
               final_phoenix_status == 'loaded',
               f"status={final_phoenix_status!r}; error={ctl.phoenix.load_error!r}; "
               f"js={ctl.phoenix.page.diagnostics[-5:]}")
+        phoenix_render_info = []
+        ctl.phoenix.view.page().runJavaScript(
+            "window.__phoenixInspect ? window.__phoenixInspect() : null",
+            lambda value: phoenix_render_info.append(value),
+        )
+        pump(500)
+        render_info = phoenix_render_info[-1] if phoenix_render_info else None
+        visible_pixels = render_info.get('visiblePixels', 0) if isinstance(render_info, dict) else 0
+        render_calls = render_info.get('renderCalls', 0) if isinstance(render_info, dict) else 0
+        check('Phượng thực sự được vẽ trong khung hình',
+              isinstance(render_info, dict) and visible_pixels > 8 and render_calls > 0,
+              f"render={render_info!r}")
         if ctl.phoenix.isVisible():
             ctl.phoenix.grab().save(str(out / 'phoenix_pet.png'))
         ctl.phoenix.stop_flying()
