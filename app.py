@@ -2,6 +2,17 @@
 """Cantaloupe App 3.0 - Matcha Edition (Windows 10/11)."""
 import sys, os, json, copy, time, random, threading, traceback, tempfile, math, base64
 import urllib.request, urllib.parse, shutil
+
+# GitHub Actions runners expose only Microsoft's Basic Render Driver, which
+# Chromium blocklists for WebGL. Use ANGLE SwiftShader in CI so the real
+# Three.js/GLB integration test can render headlessly. Keep native GPU
+# acceleration untouched on normal user machines.
+if os.environ.get('GITHUB_ACTIONS', '').lower() == 'true':
+    os.environ.setdefault(
+        'QTWEBENGINE_CHROMIUM_FLAGS',
+        '--enable-webgl --ignore-gpu-blocklist --use-angle=swiftshader '
+        '--enable-unsafe-swiftshader'
+    )
 from datetime import datetime
 from pathlib import Path
 
