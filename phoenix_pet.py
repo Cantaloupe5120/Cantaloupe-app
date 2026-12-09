@@ -131,12 +131,18 @@ window.__phoenixStatus = "loading-three";
     // aligned with the actual desktop flight vector, using a smooth turn.
     let desiredHeading = 0;
     let currentHeading = 0;
-    let turnAmount = 0;
+    let desiredFacing = 1;
     let neckBones = [];
     window.__phoenixSetHeading = function(dx, dy) {
       if (Math.abs(dx) + Math.abs(dy) < 0.01) return;
       // Qt screen Y grows downward; Three.js world Y grows upward.
-      desiredHeading = Math.atan2(-dy, dx);
+      const rawHeading = Math.atan2(-dy, dx);
+      // Never rotate the bird through an upside-down half-turn. For leftward
+      // travel, mirror it horizontally and keep its pitch within +/- 90 deg.
+      desiredFacing = Math.cos(rawHeading) < 0 ? -1 : 1;
+      desiredHeading = desiredFacing < 0
+        ? (rawHeading > 0 ? rawHeading - Math.PI : rawHeading + Math.PI)
+        : rawHeading;
     };
     const binary = atob("__GLB_BASE64__");
     const buffer = new ArrayBuffer(binary.length);
@@ -240,6 +246,7 @@ window.__phoenixStatus = "loading-three";
         currentHeading += angleDelta * Math.min(1, dt * 5.5);
         turnAmount = Math.max(-1, Math.min(1, angleDelta * 2.2));
         pivot.rotation.z = currentHeading;
+        pivot.scale.x = desiredFacing;
         // A tiny neck/head lead makes the phoenix look where it is going
         // just before the body completes its turn, without replacing its rig.
         if (neckBones.length) {
