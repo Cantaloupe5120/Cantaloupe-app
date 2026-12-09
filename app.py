@@ -1420,7 +1420,7 @@ class NoteCalendarWidget(QCalendarWidget):
             return
         painter.save()
         try:
-                painter.setRenderHint(QPainter.Antialiasing, True)
+            painter.setRenderHint(QPainter.Antialiasing, True)
             # Bóng đổ và thân quả hơi bầu dục để dễ nhận ra là dưa lưới.
             shadow = QColor(42, 76, 43, 55)
             painter.setPen(Qt.NoPen)
