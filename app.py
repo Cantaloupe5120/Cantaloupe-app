@@ -1394,7 +1394,10 @@ class NoteCalendarWidget(QCalendarWidget):
 
     def task_states_for_date(self, date):
         key = date.toString('yyyy-MM-dd') if isinstance(date, QDate) else str(date)
-        return [bool(task.get('done', False)) for task in self.note_store.get_tasks(key)]
+        tasks = self.note_store.get_tasks(key)
+        # Chỉ tính đầu việc thực sự có nội dung; ghi chú văn bản trống không tạo sticker.
+        return [bool(task.get('done', False)) for task in tasks
+                if str(task.get('text', '')).strip()]
 
     @staticmethod
     def _paint_task_melon(painter, x, y, size, done):
@@ -1440,18 +1443,25 @@ class NoteCalendarWidget(QCalendarWidget):
         painter.restore()
 
     def paintCell(self, painter, rect, date):
-        # Dùng QDate Qt truyền vào, tuyệt đối không tự suy ngày từ hàng/cột.
+        # QDate là nguồn duy nhất xác định ngày; không suy luận từ hàng/cột.
         super().paintCell(painter, rect, date)
         states = self.task_states_for_date(date)
-        if not states:
-            return
-        gap = 1
-        available_width = max(1, rect.width() - 4)
-        icon_size = max(5, min(12, (available_width - (len(states) - 1) * gap) // len(states)))
-        total_width = len(states) * icon_size + (len(states) - 1) * gap
-        x = rect.right() - 3 - total_width + 1
-        y = rect.top() + 2
+        count = len(states)
+        if count == 0:
+            return  # Không có đầu việc => tuyệt đối không vẽ sticker.
         painter.save()
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        painter.setClipRect(rect)
+        # Toàn bộ sticker nằm trên MỘT hàng sát góc trên bên phải.
+        # Tự co kích thước theo số đầu việc để không tràn sang ô ngày bên cạnh.
+        right_padding = 2
+        left_padding = 2
+        gap = 1 if count <= 8 else 0
+        available = max(1, rect.width() - right_padding - left_padding)
+        icon_size = max(1, min(10, (available - gap * (count - 1)) // count))
+        total_width = count * icon_size + gap * (count - 1)
+        x = rect.right() - right_padding - total_width + 1
+        y = rect.top() + 2
         for done in states:
             self._paint_task_melon(painter, x, y, icon_size, done)
             x += icon_size + gap
