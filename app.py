@@ -2377,6 +2377,17 @@ def run_selftest(ctl, out_dir):
         info = ctl.metrics.latest
         check('Kim Long có kích thước mặc định 160 px và giới hạn 10–500 px',
               ctl.dragon_pet.dragon_size == 160)
+        size_dialog = DragonSizeDialog(160, win)
+        check('Thanh SIZE hỗ trợ 10–500 px với bước chính xác 1 px',
+              size_dialog.slider.minimum() == 10 and size_dialog.slider.maximum() == 500
+              and size_dialog.slider.singleStep() == 1
+              and size_dialog.spin.minimum() == 10 and size_dialog.spin.maximum() == 500
+              and size_dialog.spin.singleStep() == 1)
+        size_dialog.close()
+        ctl.set_dragon_size(9)
+        check('Kích thước rồng không thấp hơn 10 px', ctl.dragon_pet.dragon_size == 10)
+        ctl.set_dragon_size(501)
+        check('Kích thước rồng không vượt quá 500 px', ctl.dragon_pet.dragon_size == 500)
         ctl.set_dragon_size(161)
         check('Điều chỉnh Kim Long chính xác từng 1 px', ctl.dragon_pet.dragon_size == 161)
         ctl.toggle_dragon(True)
@@ -2385,6 +2396,7 @@ def run_selftest(ctl, out_dir):
               ctl.dragon_pet.isVisible()
               and bool(ctl.dragon_pet.windowFlags() & Qt.WindowStaysOnTopHint)
               and ctl.dragon_pet.testAttribute(Qt.WA_TranslucentBackground))
+        ctl.dragon_pet.grab().save(str(out / 'golden_dragon.png'))
         ctl.toggle_dragon(False)
         check('Nút gọi/tắt có thể ẩn Kim Long độc lập', not ctl.dragon_pet.isVisible())
         ctl.set_dragon_size(160)
