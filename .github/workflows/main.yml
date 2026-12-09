@@ -1,5 +1,6 @@
 
 name: Cantaloupe App - Windows Build
+# Rebuild after phoenix upright-orientation fix
 
 on:
   workflow_dispatch:
