@@ -12,7 +12,7 @@ on:
       - feature/calendar-date-sync
       - fix/dashboard-layout-date-today
       - fix/restore-weekly-reminders
-      - feature/mascot-gif-weekly-layout
+      - feature/mascot-gif-weekly-layout\n      - feature/phoenix-desktop-pet
 
 permissions:
   contents: read
@@ -43,7 +43,7 @@ jobs:
             python -m pip install PySide6 psutil PyInstaller
           }
 
-          python -m pip install PyInstaller
+          python -m pip install PyInstaller PySide6-WebEngine
 
       - name: Prepare build directories
         shell: pwsh
