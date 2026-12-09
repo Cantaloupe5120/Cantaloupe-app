@@ -2404,7 +2404,7 @@ def run_selftest(ctl, out_dir):
         visible_pixels = render_info.get('visiblePixels', 0) if isinstance(render_info, dict) else 0
         render_calls = render_info.get('renderCalls', 0) if isinstance(render_info, dict) else 0
         check('Phượng thực sự được vẽ trong khung hình',
-              isinstance(render_info, dict) and visible_pixels > 8 and render_calls > 0,
+              isinstance(render_info, dict) and visible_pixels > 100 and render_calls > 0,
               f"render={render_info!r}")
         if ctl.phoenix.isVisible():
             ctl.phoenix.grab().save(str(out / 'phoenix_pet.png'))
