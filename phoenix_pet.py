@@ -162,9 +162,15 @@ window.__phoenixStatus = "loading-three";
 })();
 </script></body></html>""".replace("__GLB_BASE64__", glb_b64)
             self.render_status = "page-loading"
-            # A non-file base URL lets classic CDN scripts load without a
-            # file:// module-origin restriction. The model itself is embedded.
-            self.view.setHtml(html, QUrl("https://cantaloupe.local/"))
+            # QWebEngineView.setHtml() encodes HTML into a data URL and has
+            # an approximately 2 MB URL limit. The base64 GLB exceeds it.
+            # Write the self-contained viewer to disk instead; the model is
+            # embedded in the HTML, so Chromium never needs to fetch a local GLB.
+            self._viewer_dir = Path(tempfile.gettempdir()) / "CantaloupePhoenix"
+            self._viewer_dir.mkdir(parents=True, exist_ok=True)
+            self._viewer_html = self._viewer_dir / "phoenix_viewer.html"
+            self._viewer_html.write_text(html, encoding="utf-8")
+            self.view.load(QUrl.fromLocalFile(str(self._viewer_html.resolve())))
         except Exception as exc:
             self.load_error = str(exc)
             self.render_status = "python-error"
