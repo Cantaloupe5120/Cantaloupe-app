@@ -1897,7 +1897,7 @@ def run_selftest(ctl, out_dir):
         check('GIF dưa lưới 16 hoạt động được nạp', ctl.cat_movie is not None and ctl.cat_movie.isValid()
               and ctl.cat_movie.frameCount() == 16)
         check('Góc nhỏ có ít nhất 50 lời nhắn đa dạng và tự đổi mỗi 30 giây',
-              len(MESSAGES) >= 50 and win.msg_timer.interval() == 30000,
+              len(MESSAGES) >= 50 and ctl.window.msg_timer.interval() == 30000,
               f"messages={len(MESSAGES)}, interval={win.msg_timer.interval()}ms")
         win = ctl.window
         check('Khung ảnh cá nhân hóa hiển thị trên Dashboard', hasattr(win, 'dashboard_image_panel'))
