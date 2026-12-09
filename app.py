@@ -2359,6 +2359,29 @@ def run_selftest(ctl, out_dir):
     try:
         ctl.show_dashboard()
         pump(1500)
+
+        # Pet-specific integration test: actually open the transparent WebEngine
+        # window, allow CDN + GLB parsing to finish, and verify JS reports a loaded model.
+        phoenix_path_ok = ctl.phoenix.model_path.is_file()
+        check('File GLB phượng tồn tại trong bản đóng gói', phoenix_path_ok,
+              str(ctl.phoenix.model_path))
+        ctl.phoenix.start_flying()
+        pump(10000)
+        phoenix_status = []
+        ctl.phoenix.view.page().runJavaScript(
+            "window.__phoenixStatus || 'viewer-script-not-started'",
+            lambda value: phoenix_status.append(value),
+        )
+        pump(800)
+        final_phoenix_status = phoenix_status[-1] if phoenix_status else ctl.phoenix.render_status
+        check('Cửa sổ phượng 3D được hiển thị', ctl.phoenix.isVisible())
+        check('Three.js nạp và parse được mô hình GLB',
+              final_phoenix_status == 'loaded',
+              f"status={final_phoenix_status!r}; error={ctl.phoenix.load_error!r}; "
+              f"js={ctl.phoenix.page.diagnostics[-5:]}")
+        if ctl.phoenix.isVisible():
+            ctl.phoenix.grab().save(str(out / 'phoenix_pet.png'))
+        ctl.phoenix.stop_flying()
         info = ctl.metrics.latest
         check('GIF dưa lưới 16 hoạt động được nạp', ctl.cat_movie is not None and ctl.cat_movie.isValid()
               and ctl.cat_movie.frameCount() == 16)
@@ -2515,6 +2538,8 @@ def main():
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('Cantaloupe.App.Matcha')
         except Exception:
             pass
+    # Qt WebEngine/OpenGL must share contexts from before QApplication exists.
+    QApplication.setAttribute(Qt.AA_ShareOpenGLContexts)
     app = QApplication(argv)
     app.setApplicationName(APP_NAME)
     app.setQuitOnLastWindowClosed(False)
