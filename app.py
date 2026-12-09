@@ -596,6 +596,7 @@ DEFAULT_DATA = {
     'daily_tasks': {},
     'weekly_done': {},
     'dashboard_image': '',
+    'phoenix_size': 160,
 }
 
 
@@ -642,6 +643,8 @@ class Store(QObject):
                 data['weekly_done'] = {str(k): bool(v) for k, v in raw['weekly_done'].items()}
             if isinstance(raw.get('dashboard_image'), str):
                 data['dashboard_image'] = raw['dashboard_image']
+            if isinstance(raw.get('phoenix_size'), (int, float)):
+                data['phoenix_size'] = max(10, min(500, int(raw['phoenix_size'])))
             return data
         except Exception as e:
             log(f'Không đọc được data.json: {e}')
