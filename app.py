@@ -2377,7 +2377,7 @@ def run_selftest(ctl, out_dir):
         info = ctl.metrics.latest
         check('Kim Long có kích thước mặc định 160 px và giới hạn 10–500 px',
               ctl.dragon_pet.dragon_size == 160)
-        size_dialog = DragonSizeDialog(160, win)
+        size_dialog = DragonSizeDialog(160, ctl.window)
         check('Thanh SIZE hỗ trợ 10–500 px với bước chính xác 1 px',
               size_dialog.slider.minimum() == 10 and size_dialog.slider.maximum() == 500
               and size_dialog.slider.singleStep() == 1
