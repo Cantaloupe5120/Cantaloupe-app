@@ -1,5 +1,9 @@
 # -*- coding: utf-8 -*-
-"""Transparent animated 3D phoenix desktop pet for Cantaloupe App."""
+"""Transparent animated 3D phoenix desktop pet for Cantaloupe App.
+
+The imported Sketchfab rig is fitted through a dedicated root transform so
+its visual bounds stay centered and large enough inside the desktop pet window.
+"""
 import base64
 import random
 import tempfile
