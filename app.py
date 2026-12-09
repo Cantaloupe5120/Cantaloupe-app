@@ -6,7 +6,7 @@ from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer, QDate, QObject, Signal, QLocale, QPoint, QSize
-from PySide6.QtGui import QFont, QAction, QIcon, QPixmap, QMovie, QGuiApplication, QColor, QShortcut, QKeySequence, QPainter, QTextCharFormat, QBrush
+from PySide6.QtGui import QFont, QAction, QIcon, QPixmap, QMovie, QGuiApplication, QColor, QShortcut, QKeySequence, QPainter, QPen, QTextCharFormat, QBrush
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QLabel, QPushButton, QFrame, QVBoxLayout, QHBoxLayout,
@@ -1419,42 +1419,44 @@ class NoteCalendarWidget(QCalendarWidget):
         if size <= 0:
             return
         painter.save()
-        painter.setRenderHint(QPainter.Antialiasing, True)
-        # Bóng đổ và thân quả hơi bầu dục để dễ nhận ra là dưa lưới.
-        shadow = QColor(42, 76, 43, 55)
-        painter.setPen(Qt.NoPen)
-        painter.setBrush(shadow)
-        painter.drawEllipse(x + 1, y + size - 2, max(2, size - 1), 3)
-        if done:
-            painter.setPen(QPen(QColor('#397b38'), max(1, size // 10)))
-            painter.setBrush(QColor('#559b45'))
-            painter.drawEllipse(x, y + 1, size, max(4, size - 1))
-            inset = max(1, size // 5)
+        try:
+                painter.setRenderHint(QPainter.Antialiasing, True)
+            # Bóng đổ và thân quả hơi bầu dục để dễ nhận ra là dưa lưới.
+            shadow = QColor(42, 76, 43, 55)
             painter.setPen(Qt.NoPen)
-            painter.setBrush(QColor('#f5cc52'))
-            painter.drawEllipse(x + inset, y + 2, max(2, size - 2 * inset), max(3, size - 3))
-            if size >= 9:
-                painter.setBrush(QColor('#8b542c'))
-                dot = max(1, size // 10)
-                for dx in (-2, 0, 2):
-                    painter.drawEllipse(x + size // 2 + dx - dot, y + size // 2,
-                                        dot * 2, dot * 2)
-        else:
-            painter.setPen(QPen(QColor('#34753d'), max(1, size // 11)))
-            painter.setBrush(QColor('#8bc85b'))
-            painter.drawEllipse(x, y + 1, size, max(4, size - 1))
-            # Lưới vân dưa và một chấm sáng nhỏ.
-            if size >= 8:
-                painter.setPen(QPen(QColor('#e4f1b9'), max(1, size // 12)))
-                painter.drawLine(x + size // 3, y + 3, x + size // 3, y + size - 2)
-                painter.drawLine(x + 2 * size // 3, y + 3, x + 2 * size // 3, y + size - 2)
-                painter.drawLine(x + 2, y + size // 2, x + size - 2, y + size // 2)
-            painter.setPen(Qt.NoPen)
-            painter.setBrush(QColor('#4b8a42'))
-            painter.drawEllipse(x + size // 2 - 1, y, max(2, size // 4), max(2, size // 5))
-            painter.setBrush(QColor(255, 255, 255, 150))
-            painter.drawEllipse(x + max(2, size // 5), y + max(3, size // 4), 2, 2)
-        painter.restore()
+            painter.setBrush(shadow)
+            painter.drawEllipse(x + 1, y + size - 2, max(2, size - 1), 3)
+            if done:
+                painter.setPen(QPen(QColor('#397b38'), max(1, size // 10)))
+                painter.setBrush(QColor('#559b45'))
+                painter.drawEllipse(x, y + 1, size, max(4, size - 1))
+                inset = max(1, size // 5)
+                painter.setPen(Qt.NoPen)
+                painter.setBrush(QColor('#f5cc52'))
+                painter.drawEllipse(x + inset, y + 2, max(2, size - 2 * inset), max(3, size - 3))
+                if size >= 9:
+                    painter.setBrush(QColor('#8b542c'))
+                    dot = max(1, size // 10)
+                    for dx in (-2, 0, 2):
+                        painter.drawEllipse(x + size // 2 + dx - dot, y + size // 2,
+                                            dot * 2, dot * 2)
+            else:
+                painter.setPen(QPen(QColor('#34753d'), max(1, size // 11)))
+                painter.setBrush(QColor('#8bc85b'))
+                painter.drawEllipse(x, y + 1, size, max(4, size - 1))
+                # Lưới vân dưa và một chấm sáng nhỏ.
+                if size >= 8:
+                    painter.setPen(QPen(QColor('#e4f1b9'), max(1, size // 12)))
+                    painter.drawLine(x + size // 3, y + 3, x + size // 3, y + size - 2)
+                    painter.drawLine(x + 2 * size // 3, y + 3, x + 2 * size // 3, y + size - 2)
+                    painter.drawLine(x + 2, y + size // 2, x + size - 2, y + size // 2)
+                painter.setPen(Qt.NoPen)
+                painter.setBrush(QColor('#4b8a42'))
+                painter.drawEllipse(x + size // 2 - 1, y, max(2, size // 4), max(2, size // 5))
+                painter.setBrush(QColor(255, 255, 255, 150))
+                painter.drawEllipse(x + max(2, size // 5), y + max(3, size // 4), 2, 2)
+        finally:
+            painter.restore()
 
     def paintCell(self, painter, rect, date):
         # QDate là nguồn duy nhất xác định ngày; không suy luận từ hàng/cột.
@@ -1464,22 +1466,24 @@ class NoteCalendarWidget(QCalendarWidget):
         if count == 0:
             return  # Không có đầu việc => tuyệt đối không vẽ sticker.
         painter.save()
-        painter.setRenderHint(QPainter.Antialiasing, True)
-        painter.setClipRect(rect)
-        # Toàn bộ sticker nằm trên MỘT hàng sát góc trên bên phải.
-        # Tự co kích thước theo số đầu việc để không tràn sang ô ngày bên cạnh.
-        right_padding = 2
-        left_padding = 2
-        gap = 1 if count <= 8 else 0
-        available = max(1, rect.width() - right_padding - left_padding)
-        icon_size = max(1, min(10, (available - gap * (count - 1)) // count))
-        total_width = count * icon_size + gap * (count - 1)
-        x = rect.right() - right_padding - total_width + 1
-        y = rect.top() + 2
-        for done in states:
-            self._paint_task_melon(painter, x, y, icon_size, done)
-            x += icon_size + gap
-        painter.restore()
+        try:
+            painter.setRenderHint(QPainter.Antialiasing, True)
+            painter.setClipRect(rect)
+            # Toàn bộ sticker nằm trên MỘT hàng sát góc trên bên phải.
+            # Tự co kích thước theo số đầu việc để không tràn sang ô ngày bên cạnh.
+            right_padding = 2
+            left_padding = 2
+            gap = 1 if count <= 8 else 0
+            available = max(1, rect.width() - right_padding - left_padding)
+            icon_size = max(1, min(10, (available - gap * (count - 1)) // count))
+            total_width = count * icon_size + gap * (count - 1)
+            x = rect.right() - right_padding - total_width + 1
+            y = rect.top() + 2
+            for done in states:
+                self._paint_task_melon(painter, x, y, icon_size, done)
+                x += icon_size + gap
+        finally:
+            painter.restore()
 
 
 def _refresh_note_marks(cal, store):
@@ -2282,6 +2286,17 @@ def run_selftest(ctl, out_dir):
         check('Lịch vẽ sticker theo đúng QDate, không tính theo hàng/cột',
               isinstance(win.calendar, NoteCalendarWidget)
               and win.calendar.note_store is ctl.store)
+        # Gọi trực tiếp cả hai nhánh vẽ để bắt lỗi import/paint mà kiểm tra dữ liệu không phát hiện.
+        sticker_canvas = QPixmap(32, 16)
+        sticker_canvas.fill(Qt.transparent)
+        sticker_painter = QPainter(sticker_canvas)
+        win.calendar._paint_task_melon(sticker_painter, 1, 1, 10, False)
+        green_painter_active = sticker_painter.isActive()
+        win.calendar._paint_task_melon(sticker_painter, 16, 1, 10, True)
+        yellow_painter_active = sticker_painter.isActive()
+        sticker_painter.end()
+        check('Sticker xanh và vàng render được, không làm hỏng QPainter',
+              green_painter_active and yellow_painter_active and not sticker_canvas.isNull())
         sticker_test_date = QDate.currentDate().addDays(2)
         sticker_test_key = sticker_test_date.toString('yyyy-MM-dd')
         sticker_lines = ['Việc chưa làm', 'Việc đã làm', 'Việc chưa làm 2']
