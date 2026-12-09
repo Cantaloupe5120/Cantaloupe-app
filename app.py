@@ -2284,16 +2284,20 @@ def run_selftest(ctl, out_dir):
               and win.calendar.note_store is ctl.store)
         sticker_test_date = QDate.currentDate().addDays(2)
         sticker_test_key = sticker_test_date.toString('yyyy-MM-dd')
-        ctl.store.set_tasks([
-            {'text': 'Việc chưa làm', 'done': False},
-            {'text': 'Việc đã làm', 'done': True},
-            {'text': 'Việc chưa làm 2', 'done': False},
-        ], date_key=sticker_test_key)
+        sticker_lines = ['Việc chưa làm', 'Việc đã làm', 'Việc chưa làm 2']
+        ctl.store.set_daily_note(sticker_test_key, '\\n'.join(sticker_lines))
+        for index, line in enumerate(sticker_lines):
+            task_key = f'{sticker_test_key}|{index}|{line}'
+            ctl.store.set_weekly_done(task_key, index == 1)
         QApplication.processEvents()
-        check('Sticker lịch có đúng một biểu tượng cho mỗi ô tích và đúng màu theo trạng thái',
+        check('Sticker lịch khớp từng checkbox Nhắc nhở trong tuần: xanh/vàng/xanh',
               win.calendar.task_states_for_date(sticker_test_date) == [False, True, False],
               f"states={win.calendar.task_states_for_date(sticker_test_date)}")
-        ctl.store.set_tasks([], date_key=sticker_test_key)
+        ctl.store.set_daily_note(sticker_test_key, '')
+        for index, line in enumerate(sticker_lines):
+            ctl.store.data.get('weekly_done', {}).pop(f'{sticker_test_key}|{index}|{line}', None)
+        check('Ngày không có ghi chú không hiển thị sticker',
+              win.calendar.task_states_for_date(sticker_test_date) == [])
         QApplication.processEvents()
         weekly_layout = win.weekly_panel.layout()
         check('Danh sách nhắc việc nằm ngay dưới tiêu đề, thống kê nằm cuối khung',
