@@ -14,6 +14,7 @@ on:
       - fix/restore-weekly-reminders
       - feature/mascot-gif-weekly-layout
       - feature/phoenix-desktop-pet
+      - feature/phoenix-natural-heading
 
 permissions:
   contents: read
