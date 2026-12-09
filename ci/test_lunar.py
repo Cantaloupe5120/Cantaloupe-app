@@ -10,8 +10,11 @@ assert 'def task_states_for_date' in s
 assert 'self.note_store.get_tasks(key)' in s
 assert 'def _paint_task_melon' in s
 assert 'lunar_date(now.date())' in s and 'solar_to_lunar' in s
-message_block = re.search(r"MESSAGES = \\[([\\s\\S]*?)\\n\\]", s)
-assert message_block and len(re.findall(r"^\\s*'", message_block.group(1), re.M)) >= 50
+message_assignment = next(node for node in ast.parse(s).body
+                          if isinstance(node, ast.Assign)
+                          and any(isinstance(target, ast.Name) and target.id == 'MESSAGES'
+                                  for target in node.targets))
+assert len(message_assignment.value.elts) >= 50
 assert 'self.msg_timer.start(30 * 1000)' in s
 assert 'win.msg_timer.interval() == 30000' in s
 # Validate known Vietnam lunar New Year dates by extracting only pure conversion functions.
