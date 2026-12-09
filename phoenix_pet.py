@@ -121,27 +121,35 @@ window.__phoenixStatus = "loading-three";
     const loader = new THREE.GLTFLoader();
     loader.parse(buffer, "", function(gltf){
       bird = gltf.scene;
-      const bounds = new THREE.Box3().setFromObject(bird);
-      const center = bounds.getCenter(new THREE.Vector3());
-      const sphere = bounds.getBoundingSphere(new THREE.Sphere());
-      // Normalize in the correct transform order. Object3D.position is
-      // NOT multiplied by its own scale, so subtracting the unscaled center
-      // and then scaling leaves large Sketchfab models far outside the view.
-      const fitScale = sphere.radius > 0 ? 1.55 / sphere.radius : 1;
-      bird.scale.setScalar(fitScale);
-      bird.position.copy(center).multiplyScalar(-fitScale);
+      // Put the complete imported hierarchy under a clean transform root.
+      // Recenter from the *post-scale world bounds*; Sketchfab rigs can have
+      // very large bone/pivot offsets, so the original root position is not
+      // a reliable visual center.
+      const sourceBounds = new THREE.Box3().setFromObject(bird);
+      const sourceSphere = sourceBounds.getBoundingSphere(new THREE.Sphere());
+      const fitScale = sourceSphere.radius > 0 ? 1.55 / sourceSphere.radius : 1;
+      const fitRoot = new THREE.Group();
+      fitRoot.add(bird);
+      fitRoot.scale.setScalar(fitScale);
+      fitRoot.updateMatrixWorld(true);
+      const fittedBounds = new THREE.Box3().setFromObject(fitRoot);
+      const fittedCenter = fittedBounds.getCenter(new THREE.Vector3());
+      fitRoot.position.sub(fittedCenter);
+      fitRoot.updateMatrixWorld(true);
+      const finalBounds = new THREE.Box3().setFromObject(fitRoot);
+      const finalCenter = finalBounds.getCenter(new THREE.Vector3());
+      const finalSize = finalBounds.getSize(new THREE.Vector3());
 
-      // Fit the camera to the normalized bounding sphere instead of relying
-      // on a fixed distance that can clip models with unusual proportions.
-      const fovRadians = THREE.MathUtils.degToRad(camera.fov);
-      const cameraDistance = Math.max(3, (1.55 / Math.sin(fovRadians / 2)) * 1.18);
+      // The previous view left the visible bird too small. Bring the camera
+      // closer while keeping a safe margin inside the transparent 160px pet.
+      const cameraDistance = Math.max(2.35, (1.55 / Math.sin(THREE.MathUtils.degToRad(camera.fov)/2)) * 0.62);
       camera.position.set(0, 0, cameraDistance);
       camera.lookAt(0, 0, 0);
       camera.near = 0.01;
-      camera.far = cameraDistance + 10;
+      camera.far = 100;
       camera.updateProjectionMatrix();
 
-      scene.add(bird);
+      scene.add(fitRoot);
       if (gltf.animations && gltf.animations.length) {
         mixer = new THREE.AnimationMixer(bird);
         gltf.animations.forEach(clip => mixer.clipAction(clip).play());
@@ -152,9 +160,10 @@ window.__phoenixStatus = "loading-three";
       window.__phoenixModelInfo = JSON.stringify({
         meshes: meshCount,
         animations: gltf.animations.length,
-        radius: sphere.radius,
+        sourceRadius: sourceSphere.radius,
         fitScale: fitScale,
-        normalizedCenter: center.toArray(),
+        finalCenter: finalCenter.toArray(),
+        finalSize: finalSize.toArray(),
         cameraDistance: cameraDistance
       });
       console.info("Phoenix GLB loaded", window.__phoenixModelInfo);
@@ -172,13 +181,13 @@ window.__phoenixStatus = "loading-three";
       for(let i=0;i<pixels.length;i+=4){
         if(pixels[i+3] > 8 && (pixels[i]+pixels[i+1]+pixels[i+2]) > 24) visiblePixels++;
       }
-      return {
+      return JSON.stringify({
         status: window.__phoenixStatus,
         renderCalls: renderer.info.render.calls,
         visiblePixels: visiblePixels,
         width: w, height: h,
         modelInfo: window.__phoenixModelInfo || null
-      };
+      });
     };
     function resize(){
       const w=Math.max(1,window.innerWidth), h=Math.max(1,window.innerHeight);
@@ -192,8 +201,8 @@ window.__phoenixStatus = "loading-three";
       const dt=clock.getDelta();
       if(mixer) mixer.update(dt);
       if(bird){
-        bird.rotation.y += 0.003;
-        bird.rotation.z = Math.sin(performance.now()*0.0008)*0.035;
+        fitRoot.rotation.y += 0.003;
+        fitRoot.rotation.z = Math.sin(performance.now()*0.0008)*0.035;
       }
       renderer.render(scene,camera);
     }
