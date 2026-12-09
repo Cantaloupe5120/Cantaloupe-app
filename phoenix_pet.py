@@ -160,6 +160,26 @@ window.__phoenixStatus = "loading-three";
       console.info("Phoenix GLB loaded", window.__phoenixModelInfo);
     }, fail);
 
+    // Expose a real framebuffer inspection hook for CI. "loaded" alone
+    // only proves GLTF parsing; it does not prove the model is inside the camera.
+    window.__phoenixInspect = function(){
+      renderer.render(scene,camera);
+      const gl = renderer.getContext();
+      const w = renderer.domElement.width, h = renderer.domElement.height;
+      const pixels = new Uint8Array(w*h*4);
+      gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+      let visiblePixels = 0;
+      for(let i=0;i<pixels.length;i+=4){
+        if(pixels[i+3] > 8 && (pixels[i]+pixels[i+1]+pixels[i+2]) > 24) visiblePixels++;
+      }
+      return {
+        status: window.__phoenixStatus,
+        renderCalls: renderer.info.render.calls,
+        visiblePixels: visiblePixels,
+        width: w, height: h,
+        modelInfo: window.__phoenixModelInfo || null
+      };
+    };
     function resize(){
       const w=Math.max(1,window.innerWidth), h=Math.max(1,window.innerHeight);
       renderer.setSize(w,h,false);
