@@ -12,7 +12,8 @@ on:
       - feature/calendar-date-sync
       - fix/dashboard-layout-date-today
       - fix/restore-weekly-reminders
-      - feature/mascot-gif-weekly-layout\n      - feature/phoenix-desktop-pet
+      - feature/mascot-gif-weekly-layout
+      - feature/phoenix-desktop-pet
 
 permissions:
   contents: read
@@ -71,6 +72,10 @@ jobs:
 
           if (Test-Path "assets") {
             $args += @("--add-data", "assets;assets")
+          }
+
+          if (Test-Path "Phượng bay 3D/phoenix_bird.glb") {
+            $args += @("--add-data", "Phượng bay 3D/phoenix_bird.glb;Phượng bay 3D")
           }
 
           if (Test-Path "assets/cantaloupe.ico") {
