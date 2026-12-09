@@ -116,6 +116,10 @@ window.__phoenixStatus = "loading-three";
     rim.position.set(-3, 1, 2); scene.add(rim);
 
     let bird = null, mixer = null;
+    // Pivot is the only object moved/rotated for flight. The imported GLB
+    // keeps its own fitted scale and centered local position.
+    const pivot = new THREE.Group();
+    scene.add(pivot);
     const clock = new THREE.Clock();
     const binary = atob("__GLB_BASE64__");
     const buffer = new ArrayBuffer(binary.length);
@@ -125,35 +129,33 @@ window.__phoenixStatus = "loading-three";
     const loader = new THREE.GLTFLoader();
     loader.parse(buffer, "", function(gltf){
       bird = gltf.scene;
-      // Put the complete imported hierarchy under a clean transform root.
-      // Recenter from the *post-scale world bounds*; Sketchfab rigs can have
-      // very large bone/pivot offsets, so the original root position is not
-      // a reliable visual center.
-      const sourceBounds = new THREE.Box3().setFromObject(bird);
-      const sourceSphere = sourceBounds.getBoundingSphere(new THREE.Sphere());
-      const fitScale = sourceSphere.radius > 0 ? 1.55 / sourceSphere.radius : 1;
-      const fitRoot = new THREE.Group();
-      fitRoot.add(bird);
-      fitRoot.scale.setScalar(fitScale);
-      fitRoot.updateMatrixWorld(true);
-      const fittedBounds = new THREE.Box3().setFromObject(fitRoot);
-      const fittedCenter = fittedBounds.getCenter(new THREE.Vector3());
-      fitRoot.position.sub(fittedCenter);
-      fitRoot.updateMatrixWorld(true);
-      const finalBounds = new THREE.Box3().setFromObject(fitRoot);
-      const finalCenter = finalBounds.getCenter(new THREE.Vector3());
-      const finalSize = finalBounds.getSize(new THREE.Vector3());
+      // 1) Normalize the GLB itself first (not the flight pivot).
+      const targetSize = 2.0;
+      let box = new THREE.Box3().setFromObject(bird);
+      const sourceSize = box.getSize(new THREE.Vector3());
+      const maxDim = Math.max(sourceSize.x, sourceSize.y, sourceSize.z) || 1;
+      const fitScale = targetSize / maxDim;
+      bird.scale.multiplyScalar(fitScale);
 
-      // The previous view left the visible bird too small. Bring the camera
-      // closer while keeping a safe margin inside the transparent 160px pet.
-      const cameraDistance = Math.max(2.35, (1.55 / Math.sin(THREE.MathUtils.degToRad(camera.fov)/2)) * 0.62);
-      camera.position.set(0, 0, cameraDistance);
+      // 2) Update matrices and measure the actual bounds again after scaling.
+      bird.updateMatrixWorld(true);
+      box = new THREE.Box3().setFromObject(bird);
+      const center = box.getCenter(new THREE.Vector3());
+      const fittedSize = box.getSize(new THREE.Vector3());
+
+      // 3) Move the model's local root so its measured center is at origin.
+      // Flight/rotation is kept separate on pivot, never on the GLB root.
+      bird.position.sub(center);
+      bird.updateMatrixWorld(true);
+      pivot.add(bird);
+
+      // A 5-unit camera distance leaves margin around a 2-unit model while
+      // keeping it visually prominent in the square desktop-pet viewport.
+      camera.position.set(0, 0, 5);
       camera.lookAt(0, 0, 0);
       camera.near = 0.01;
       camera.far = 100;
       camera.updateProjectionMatrix();
-
-      scene.add(fitRoot);
       if (gltf.animations && gltf.animations.length) {
         mixer = new THREE.AnimationMixer(bird);
         gltf.animations.forEach(clip => mixer.clipAction(clip).play());
@@ -164,11 +166,13 @@ window.__phoenixStatus = "loading-three";
       window.__phoenixModelInfo = JSON.stringify({
         meshes: meshCount,
         animations: gltf.animations.length,
-        sourceRadius: sourceSphere.radius,
+        sourceSize: sourceSize.toArray(),
+        maxDimension: maxDim,
+        targetSize: targetSize,
         fitScale: fitScale,
-        finalCenter: finalCenter.toArray(),
-        finalSize: finalSize.toArray(),
-        cameraDistance: cameraDistance
+        fittedSize: fittedSize.toArray(),
+        centeredPosition: bird.position.toArray(),
+        cameraDistance: camera.position.z
       });
       console.info("Phoenix GLB loaded", window.__phoenixModelInfo);
     }, fail);
@@ -205,8 +209,8 @@ window.__phoenixStatus = "loading-three";
       const dt=clock.getDelta();
       if(mixer) mixer.update(dt);
       if(bird){
-        fitRoot.rotation.y += 0.003;
-        fitRoot.rotation.z = Math.sin(performance.now()*0.0008)*0.035;
+        pivot.rotation.y += 0.003;
+        pivot.rotation.z = Math.sin(performance.now()*0.0008)*0.035;
       }
       renderer.render(scene,camera);
     }
