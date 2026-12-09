@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QLabel, QPushButton, QFrame, QVBoxLayout, QHBoxLayout,
     QGridLayout, QProgressBar, QTextEdit, QLineEdit, QListWidget, QListWidgetItem, QCalendarWidget,
     QMessageBox, QInputDialog, QSizePolicy, QSystemTrayIcon, QMenu, QScrollArea, QCheckBox,
-    QGraphicsDropShadowEffect, QDialog, QFileDialog, QStyledItemDelegate, QTableView,
+    QGraphicsDropShadowEffect, QDialog, QFileDialog, QStyledItemDelegate, QTableView, QSlider,
 )
 
 try:
@@ -1758,6 +1758,21 @@ class CantaloupeWindow(QMainWindow):
         self.widgets_button.setObjectName('softButton')
         self.widgets_button.clicked.connect(ctl.toggle_all_widgets)
         top.addWidget(self.widgets_button)
+        self.phoenix_button = QPushButton('🔥  Gọi phượng')
+        self.phoenix_button.setObjectName('softButton')
+        self.phoenix_button.clicked.connect(ctl.toggle_phoenix)
+        top.addWidget(self.phoenix_button)
+        self.phoenix_size = QSlider(Qt.Horizontal)
+        self.phoenix_size.setRange(10, 500)
+        self.phoenix_size.setSingleStep(1)
+        self.phoenix_size.setFixedWidth(105)
+        self.phoenix_size.setToolTip('Kích thước phượng: 10–500 px')
+        self.phoenix_size.setValue(ctl.phoenix_size)
+        self.phoenix_size.valueChanged.connect(ctl.set_phoenix_size)
+        top.addWidget(self.phoenix_size)
+        self.phoenix_size_label = QLabel(f'{ctl.phoenix_size}px')
+        self.phoenix_size_label.setObjectName('muted')
+        top.addWidget(self.phoenix_size_label)
         hide_btn = QPushButton('Ẩn Dashboard')
         hide_btn.setObjectName('softButton')
         hide_btn.setToolTip('Ẩn Dashboard, các widget vẫn chạy')
