@@ -164,8 +164,6 @@ class GoldenDragonPet(QWidget):
     def _spawn_wing_sparkles(self, phase: float):
         # Emit a short glitter burst at the wingbeat's downstroke.
         pulse = math.sin(phase)
-        if pulse < 0.82:
-            return
         for side in (-1, 1):
             tip_x = 140 + side * (70 + 13 * pulse)
             tip_y = 67 + 16 * pulse
