@@ -602,6 +602,7 @@ class Store(QObject):
     noteChanged = Signal(str, object)
     tasksChanged = Signal(object)
     dailyNotesChanged = Signal(str)
+    weeklyDoneChanged = Signal(str)
 
     def __init__(self):
         super().__init__()
@@ -706,6 +707,7 @@ class Store(QObject):
     def set_weekly_done(self, task_key, done):
         self.data.setdefault('weekly_done', {})[task_key] = bool(done)
         self.queue_save()
+        self.weeklyDoneChanged.emit(str(task_key).split('|', 1)[0])
 
     def is_weekly_done(self, task_key):
         return bool(self.data.get('weekly_done', {}).get(task_key, False))
@@ -1389,15 +1391,27 @@ class NoteCalendarWidget(QCalendarWidget):
     def __init__(self, store, parent=None):
         super().__init__(parent)
         self.note_store = store
-        # Khi thêm, xóa hoặc tích/bỏ tích công việc, vẽ lại sticker ngay lập tức.
+        # Sticker theo đúng checkbox của Nhắc nhở trong tuần (các dòng ghi chú ngày).
+        self.note_store.dailyNotesChanged.connect(lambda *_: self.updateCells())
+        self.note_store.weeklyDoneChanged.connect(lambda *_: self.updateCells())
         self.note_store.tasksChanged.connect(lambda *_: self.updateCells())
 
     def task_states_for_date(self, date):
         key = date.toString('yyyy-MM-dd') if isinstance(date, QDate) else str(date)
-        tasks = self.note_store.get_tasks(key)
-        # Chỉ tính đầu việc thực sự có nội dung; ghi chú văn bản trống không tạo sticker.
-        return [bool(task.get('done', False)) for task in tasks
-                if str(task.get('text', '')).strip()]
+        # WeeklyReminderPanel tạo checkbox từ từng dòng không rỗng trong daily_notes.
+        # Dùng cùng index + nguyên văn dòng để tra đúng trạng thái checkbox.
+        lines = self.note_store.get_daily_note(key).splitlines()
+        states = []
+        for index, raw in enumerate(lines):
+            line = raw.strip()
+            if not line:
+                continue
+            label = line.lstrip('•*-–— \t').strip()
+            if not label:
+                continue
+            task_key = f'{key}|{index}|{line}'
+            states.append(self.note_store.is_weekly_done(task_key))
+        return states
 
     @staticmethod
     def _paint_task_melon(painter, x, y, size, done):
