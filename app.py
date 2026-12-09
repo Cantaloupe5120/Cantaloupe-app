@@ -2285,7 +2285,7 @@ def run_selftest(ctl, out_dir):
         sticker_test_date = QDate.currentDate().addDays(2)
         sticker_test_key = sticker_test_date.toString('yyyy-MM-dd')
         sticker_lines = ['Việc chưa làm', 'Việc đã làm', 'Việc chưa làm 2']
-        ctl.store.set_daily_note(sticker_test_key, '\\n'.join(sticker_lines))
+        ctl.store.set_daily_note(sticker_test_key, '\n'.join(sticker_lines))
         for index, line in enumerate(sticker_lines):
             task_key = f'{sticker_test_key}|{index}|{line}'
             ctl.store.set_weekly_done(task_key, index == 1)
