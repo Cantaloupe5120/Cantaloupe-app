@@ -1,15 +1,33 @@
 # -*- coding: utf-8 -*-
 """Transparent animated 3D phoenix desktop pet for Cantaloupe App."""
-import json
+import base64
 import random
-import shutil
 import tempfile
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer, QPoint, QUrl
 from PySide6.QtWidgets import QWidget, QVBoxLayout
 from PySide6.QtWebEngineWidgets import QWebEngineView
-from PySide6.QtWebEngineCore import QWebEngineSettings
+from PySide6.QtWebEngineCore import QWebEngineSettings, QWebEnginePage
+
+
+class _PhoenixPage(QWebEnginePage):
+    """Keep Chromium/JavaScript failures visible in the app diagnostic log."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.diagnostics = []
+
+    def javaScriptConsoleMessage(self, level, message, line_number, source_id):
+        entry = f"JS[{level}] {message} ({source_id}:{line_number})"
+        self.diagnostics.append(entry)
+        try:
+            log_path = Path(tempfile.gettempdir()) / "CantaloupePhoenix" / "phoenix-debug.log"
+            log_path.parent.mkdir(parents=True, exist_ok=True)
+            with log_path.open("a", encoding="utf-8") as stream:
+                stream.write(entry + "\n")
+        except OSError:
+            pass
 
 
 class PhoenixPet(QWidget):
@@ -17,11 +35,8 @@ class PhoenixPet(QWidget):
         super().__init__(parent)
         self.model_path = Path(model_path)
         self.size_px = max(10, min(500, int(size)))
-        self._runtime_dir = Path(tempfile.gettempdir()) / "CantaloupePhoenix"
-        self._runtime_dir.mkdir(parents=True, exist_ok=True)
-        self._runtime_model = self._runtime_dir / "phoenix_bird.glb"
-        self._runtime_html = self._runtime_dir / "phoenix_viewer.html"
         self.load_error = None
+        self.render_status = "not-started"
 
         self.setWindowFlags(Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
         self.setAttribute(Qt.WA_TranslucentBackground, True)
@@ -29,12 +44,14 @@ class PhoenixPet(QWidget):
         self.setWindowTitle("Cantaloupe Phoenix")
 
         self.view = QWebEngineView(self)
+        self.page = _PhoenixPage(self.view)
+        self.view.setPage(self.page)
         self.view.setAttribute(Qt.WA_TranslucentBackground, True)
         self.view.page().setBackgroundColor(Qt.transparent)
         settings = self.view.settings()
-        settings.setAttribute(QWebEngineSettings.WebAttribute.LocalContentCanAccessFileUrls, True)
         settings.setAttribute(QWebEngineSettings.WebAttribute.LocalContentCanAccessRemoteUrls, True)
         settings.setAttribute(QWebEngineSettings.WebAttribute.WebGLEnabled, True)
+        self.view.loadFinished.connect(self._on_load_finished)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -48,79 +65,128 @@ class PhoenixPet(QWidget):
         self._load_scene()
 
     def _load_scene(self):
-        # setHtml() creates a data: document. Chromium may block that document
-        # from loading a local file:// GLB. Use a real local HTML page and keep
-        # a runtime copy of the GLB beside it so the model has a readable origin.
         if not self.model_path.is_file():
             self.load_error = f"Không tìm thấy mô hình phượng: {self.model_path}"
+            self.render_status = "model-missing"
             return
         try:
-            if (
-                not self._runtime_model.exists()
-                or self._runtime_model.stat().st_size != self.model_path.stat().st_size
-                or self._runtime_model.stat().st_mtime < self.model_path.stat().st_mtime
-            ):
-                shutil.copy2(self.model_path, self._runtime_model)
-
-            model_uri = self._runtime_model.as_uri()
-            html = r'''<!doctype html><html><head><meta charset="utf-8">
+            # Embed the GLB bytes in the viewer document. This removes the
+            # fragile file:// fetch from Chromium's renderer and avoids
+            # local-file origin/CORS differences between source and PyInstaller.
+            glb_b64 = base64.b64encode(self.model_path.read_bytes()).decode("ascii")
+            html = r"""<!doctype html>
+<html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}
-canvas{display:block;width:100%;height:100%}</style>
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
-</head><body><script type="module">
-import * as THREE from 'three';
-import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
-const scene=new THREE.Scene();
-const camera=new THREE.PerspectiveCamera(34,1,0.1,100);
-camera.position.set(0,0,5.5);
-const renderer=new THREE.WebGLRenderer({alpha:true,antialias:true});
-renderer.setPixelRatio(Math.min(devicePixelRatio,2));
-renderer.setClearColor(0x000000,0);
-renderer.outputColorSpace=THREE.SRGBColorSpace;
-renderer.toneMapping=THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure=1.25;
-document.body.appendChild(renderer.domElement);
-scene.add(new THREE.HemisphereLight(0xffe9c5,0x54220d,2.1));
-const key=new THREE.DirectionalLight(0xffd08a,3.2);key.position.set(3,4,5);scene.add(key);
-const rim=new THREE.PointLight(0xff4b12,2.2,12);rim.position.set(-3,1,2);scene.add(rim);
-let mixer=null,bird=null;
-const loader=new GLTFLoader();
-loader.load(MODEL_URL,g=>{
-  bird=g.scene;
-  const bounds=new THREE.Box3().setFromObject(bird);
-  const center=bounds.getCenter(new THREE.Vector3());
-  const dimensions=bounds.getSize(new THREE.Vector3());
-  bird.position.sub(center);
-  const largest=Math.max(dimensions.x,dimensions.y,dimensions.z);
-  if(largest>0)bird.scale.setScalar(3.25/largest);
-  scene.add(bird);
-  if(g.animations&&g.animations.length){
-    mixer=new THREE.AnimationMixer(bird);
-    g.animations.forEach(clip=>mixer.clipAction(clip).play());
+<style>
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}
+canvas{display:block;width:100%;height:100%}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/GLTFLoader.js"></script>
+</head><body><script>
+window.__phoenixStatus = "loading-three";
+(function(){
+  function fail(message){
+    window.__phoenixStatus = "error: " + String(message);
+    console.error("Phoenix viewer: " + String(message));
   }
-},undefined,error=>{
-  document.body.dataset.error=String(error);
-  console.error('Phoenix GLB load failed:',error);
-});
-const clock=new THREE.Clock();
-function resize(){
-  const w=Math.max(1,innerWidth),h=Math.max(1,innerHeight);
-  renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();
-}
-addEventListener('resize',resize);resize();
-function frame(){
-  requestAnimationFrame(frame);
-  const dt=clock.getDelta();if(mixer)mixer.update(dt);
-  if(bird){bird.rotation.y+=0.003;bird.rotation.z=Math.sin(performance.now()*0.0008)*0.035;}
-  renderer.render(scene,camera);
-}
-frame();
-</script></body></html>'''.replace("MODEL_URL", json.dumps(model_uri))
-            self._runtime_html.write_text(html, encoding="utf-8")
-            self.view.load(QUrl.fromLocalFile(str(self._runtime_html)))
+  if (!window.THREE || !THREE.GLTFLoader) {
+    fail("Không tải được Three.js hoặc GLTFLoader từ CDN");
+    return;
+  }
+  try {
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(35, 1, 0.01, 1000);
+    camera.position.set(0, 0, 5.5);
+    const renderer = new THREE.WebGLRenderer({alpha:true, antialias:true});
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setClearColor(0x000000, 0);
+    renderer.outputEncoding = THREE.sRGBEncoding;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.2;
+    document.body.appendChild(renderer.domElement);
+    scene.add(new THREE.HemisphereLight(0xffe9c5, 0x54220d, 2.0));
+    const key = new THREE.DirectionalLight(0xffd08a, 3.0);
+    key.position.set(3, 4, 5); scene.add(key);
+    const rim = new THREE.PointLight(0xff4b12, 2.0, 14);
+    rim.position.set(-3, 1, 2); scene.add(rim);
+
+    let bird = null, mixer = null;
+    const clock = new THREE.Clock();
+    const binary = atob("__GLB_BASE64__");
+    const buffer = new ArrayBuffer(binary.length);
+    const bytes = new Uint8Array(buffer);
+    for (let i=0; i<binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    window.__phoenixStatus = "loading-model";
+    const loader = new THREE.GLTFLoader();
+    loader.parse(buffer, "", function(gltf){
+      bird = gltf.scene;
+      const bounds = new THREE.Box3().setFromObject(bird);
+      const center = bounds.getCenter(new THREE.Vector3());
+      const sphere = bounds.getBoundingSphere(new THREE.Sphere());
+      bird.position.sub(center);
+      if (sphere.radius > 0) bird.scale.setScalar(1.7 / sphere.radius);
+      scene.add(bird);
+      if (gltf.animations && gltf.animations.length) {
+        mixer = new THREE.AnimationMixer(bird);
+        gltf.animations.forEach(clip => mixer.clipAction(clip).play());
+      }
+      window.__phoenixStatus = "loaded";
+      window.__phoenixModelInfo = JSON.stringify({
+        meshes: gltf.scene.children.length,
+        animations: gltf.animations.length,
+        radius: sphere.radius
+      });
+      console.info("Phoenix GLB loaded", window.__phoenixModelInfo);
+    }, fail);
+
+    function resize(){
+      const w=Math.max(1,window.innerWidth), h=Math.max(1,window.innerHeight);
+      renderer.setSize(w,h,false);
+      camera.aspect=w/h;
+      camera.updateProjectionMatrix();
+    }
+    window.addEventListener("resize",resize); resize();
+    function frame(){
+      requestAnimationFrame(frame);
+      const dt=clock.getDelta();
+      if(mixer) mixer.update(dt);
+      if(bird){
+        bird.rotation.y += 0.003;
+        bird.rotation.z = Math.sin(performance.now()*0.0008)*0.035;
+      }
+      renderer.render(scene,camera);
+    }
+    frame();
+  } catch (error) { fail(error && error.stack ? error.stack : error); }
+})();
+</script></body></html>""".replace("__GLB_BASE64__", glb_b64)
+            self.render_status = "page-loading"
+            # A non-file base URL lets classic CDN scripts load without a
+            # file:// module-origin restriction. The model itself is embedded.
+            self.view.setHtml(html, QUrl("https://cantaloupe.local/"))
         except Exception as exc:
             self.load_error = str(exc)
+            self.render_status = "python-error"
+
+    def _on_load_finished(self, ok):
+        if not ok:
+            self.render_status = "page-load-failed"
+            self.load_error = "Qt WebEngine không tải được trang hiển thị phượng"
+            return
+        self.view.page().runJavaScript(
+            "window.__phoenixStatus || 'viewer-script-not-started'",
+            self._set_render_status,
+        )
+
+    def _set_render_status(self, value):
+        self.render_status = str(value)
+
+    def refresh_render_status(self, callback=None):
+        self.view.page().runJavaScript(
+            "window.__phoenixStatus || 'viewer-script-not-started'",
+            callback or self._set_render_status,
+        )
 
     def set_size(self, value):
         self.size_px = max(10, min(500, int(value)))
@@ -134,6 +200,7 @@ frame();
         self.raise_()
         self._choose_target()
         self._motion.start()
+        self.refresh_render_status()
 
     def stop_flying(self):
         self._motion.stop()
