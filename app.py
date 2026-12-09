@@ -2202,7 +2202,7 @@ def run_selftest(ctl, out_dir):
               and ctl.cat_movie.frameCount() == 16)
         check('Góc nhỏ có ít nhất 50 lời nhắn đa dạng và tự đổi mỗi 30 giây',
               len(MESSAGES) >= 50 and ctl.window.msg_timer.interval() == 30000,
-              f"messages={len(MESSAGES)}, interval={win.msg_timer.interval()}ms")
+              f"messages={len(MESSAGES)}, interval={ctl.window.msg_timer.interval()}ms")
         win = ctl.window
         check('Khung ảnh cá nhân hóa hiển thị trên Dashboard', hasattr(win, 'dashboard_image_panel'))
         check('Lịch vẽ sticker theo đúng QDate, không tính theo hàng/cột',
