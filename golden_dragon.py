@@ -109,6 +109,7 @@ class GoldenDragonPet(QWidget):
         self._target = QPointF(0, 0)
         self._last_move = time.perf_counter()
         self._set_canvas_size()
+        self._update_mask()
 
         self._timer = QTimer(self)
         self._timer.setInterval(16)
@@ -132,7 +133,39 @@ class GoldenDragonPet(QWidget):
     def set_dragon_size(self, value: int):
         self._size_px = max(10, min(500, int(value)))
         self._set_canvas_size()
+        self._update_mask()
         self.update()
+
+    def _update_mask(self):
+        # Restrict mouse hit-testing to the dragon, wings and visible sparkles;
+        # transparent corners remain click-through to the Windows desktop.
+        scale = self._scale
+        direction = self._direction
+        region = QRegion()
+
+        def add_ellipse(x, y, w, h):
+            if direction < 0:
+                x = self.BASE_W - x - w
+            rect = QRect(round(x * scale), round(y * scale),
+                         max(1, round(w * scale)), max(1, round(h * scale)))
+            nonlocal region
+            region = region.united(QRegion(rect, QRegion.RegionType.Ellipse))
+
+        add_ellipse(22, 16, 112, 102)
+        add_ellipse(146, 16, 112, 102)
+        add_ellipse(25, 116, 92, 58)
+        add_ellipse(73, 84, 122, 92)
+        add_ellipse(151, 42, 96, 91)
+        add_ellipse(95, 151, 88, 26)
+        for particle in self._particles:
+            radius = max(3, int(particle['r'] * 4))
+            px = particle['x'] - radius
+            if direction < 0:
+                px = self.BASE_W - particle['x'] - radius
+            rect = QRect(round(px * scale), round((particle['y'] - radius) * scale),
+                         max(1, round(radius * 2 * scale)), max(1, round(radius * 2 * scale)))
+            region = region.united(QRegion(rect, QRegion.RegionType.Ellipse))
+        self.setMask(region)
 
     def _screen_rect(self) -> QRect:
         screens = QApplication.screens()
@@ -213,6 +246,7 @@ class GoldenDragonPet(QWidget):
             if p["life"] > 0:
                 alive.append(p)
         self._particles = alive[-120:]
+        self._update_mask()
         self.update()
 
     def paintEvent(self, event):
