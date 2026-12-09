@@ -124,18 +124,38 @@ window.__phoenixStatus = "loading-three";
       const bounds = new THREE.Box3().setFromObject(bird);
       const center = bounds.getCenter(new THREE.Vector3());
       const sphere = bounds.getBoundingSphere(new THREE.Sphere());
-      bird.position.sub(center);
-      if (sphere.radius > 0) bird.scale.setScalar(1.7 / sphere.radius);
+      // Normalize in the correct transform order. Object3D.position is
+      // NOT multiplied by its own scale, so subtracting the unscaled center
+      // and then scaling leaves large Sketchfab models far outside the view.
+      const fitScale = sphere.radius > 0 ? 1.55 / sphere.radius : 1;
+      bird.scale.setScalar(fitScale);
+      bird.position.copy(center).multiplyScalar(-fitScale);
+
+      // Fit the camera to the normalized bounding sphere instead of relying
+      // on a fixed distance that can clip models with unusual proportions.
+      const fovRadians = THREE.MathUtils.degToRad(camera.fov);
+      const cameraDistance = Math.max(3, (1.55 / Math.sin(fovRadians / 2)) * 1.18);
+      camera.position.set(0, 0, cameraDistance);
+      camera.lookAt(0, 0, 0);
+      camera.near = 0.01;
+      camera.far = cameraDistance + 10;
+      camera.updateProjectionMatrix();
+
       scene.add(bird);
       if (gltf.animations && gltf.animations.length) {
         mixer = new THREE.AnimationMixer(bird);
         gltf.animations.forEach(clip => mixer.clipAction(clip).play());
       }
       window.__phoenixStatus = "loaded";
+      let meshCount = 0;
+      bird.traverse(node => { if (node.isMesh) meshCount++; });
       window.__phoenixModelInfo = JSON.stringify({
-        meshes: gltf.scene.children.length,
+        meshes: meshCount,
         animations: gltf.animations.length,
-        radius: sphere.radius
+        radius: sphere.radius,
+        fitScale: fitScale,
+        normalizedCenter: center.toArray(),
+        cameraDistance: cameraDistance
       });
       console.info("Phoenix GLB loaded", window.__phoenixModelInfo);
     }, fail);
