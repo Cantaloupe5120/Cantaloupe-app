@@ -9,8 +9,9 @@ import random
 import tempfile
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer, QPoint, QUrl
+from PySide6.QtCore import Qt, QTimer, QPoint, QUrl, QEvent
 from PySide6.QtWidgets import QWidget, QVBoxLayout
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWebEngineCore import QWebEngineSettings, QWebEnginePage
 
@@ -51,6 +52,8 @@ class PhoenixPet(QWidget):
         self.page = _PhoenixPage(self.view)
         self.view.setPage(self.page)
         self.view.setAttribute(Qt.WA_TranslucentBackground, True)
+        # Let the top-level pet receive mouse events so it can be dragged.
+        self.view.setAttribute(Qt.WA_TransparentForMouseEvents, True)
         self.view.page().setBackgroundColor(Qt.transparent)
         settings = self.view.settings()
         settings.setAttribute(QWebEngineSettings.WebAttribute.LocalContentCanAccessRemoteUrls, True)
@@ -63,6 +66,9 @@ class PhoenixPet(QWidget):
         self.resize(self.size_px, self.size_px)
 
         self._target = QPoint(300, 180)
+        self._dragging = False
+        self._drag_offset = QPoint()
+        self.setCursor(Qt.OpenHandCursor)
         self._motion = QTimer(self)
         self._motion.timeout.connect(self._fly_step)
         self._motion.setInterval(35)
@@ -255,14 +261,26 @@ window.__phoenixStatus = "loading-three";
         self.size_px = max(10, min(500, int(value)))
         self.resize(self.size_px, self.size_px)
 
+    def _screen_geometries(self):
+        # Use every connected display, not QWidget.screen() (which only
+        # returns the monitor currently containing this window).
+        return [screen.availableGeometry() for screen in QGuiApplication.screens()
+                if screen and screen.availableGeometry().isValid()]
+
     def start_flying(self):
-        screen = self.screen().availableGeometry() if self.screen() else self.frameGeometry()
+        screens = self._screen_geometries()
         if not self.isVisible():
-            self.move(screen.left()+screen.width()//3, screen.top()+screen.height()//3)
+            if screens:
+                area = screens[0]
+                self.move(area.left() + max(0, (area.width()-self.width())//3),
+                          area.top() + max(0, (area.height()-self.height())//3))
+            else:
+                self.move(100, 100)
         self.show()
         self.raise_()
         self._choose_target()
-        self._motion.start()
+        if not self._motion.isActive():
+            self._motion.start()
         self.refresh_render_status()
 
     def stop_flying(self):
@@ -270,20 +288,90 @@ window.__phoenixStatus = "loading-three";
         self.hide()
 
     def _choose_target(self):
-        screen = self.screen().availableGeometry() if self.screen() else self.frameGeometry()
-        margin = max(8, self.size_px//2)
-        self._target = QPoint(
-            random.randint(screen.left()+margin,max(screen.left()+margin,screen.right()-margin)),
-            random.randint(screen.top()+margin,max(screen.top()+margin,screen.bottom()-margin)),
-        )
+        screens = self._screen_geometries()
+        if not screens:
+            screens = [self.frameGeometry()]
+        current_center = self.frameGeometry().center()
+        current_screen = next((i for i, area in enumerate(screens)
+                               if area.contains(current_center)), None)
+
+        # Prefer the other monitor so the phoenix regularly crosses displays.
+        if len(screens) > 1 and current_screen is not None and random.random() < 0.72:
+            choices = [i for i in range(len(screens)) if i != current_screen]
+            area = screens[random.choice(choices)]
+        else:
+            area = random.choice(screens)
+
+        margin = 6
+        min_x = area.left() + margin
+        min_y = area.top() + margin
+        max_x = area.right() - self.width() + 1 - margin
+        max_y = area.bottom() - self.height() + 1 - margin
+        if max_x < min_x:
+            min_x = max_x = area.left() + max(0, (area.width()-self.width())//2)
+        if max_y < min_y:
+            min_y = max_y = area.top() + max(0, (area.height()-self.height())//2)
+
+        candidate = QPoint(random.randint(min_x, max_x), random.randint(min_y, max_y))
+        # Avoid choosing a point almost on top of the current one; otherwise
+        # short hops can look like the bird has stopped.
+        for _ in range(8):
+            dx = candidate.x() - self.x()
+            dy = candidate.y() - self.y()
+            if (dx*dx + dy*dy) >= max(220, self.size_px*1.4)**2:
+                break
+            candidate = QPoint(random.randint(min_x, max_x), random.randint(min_y, max_y))
+        self._target = candidate
 
     def _fly_step(self):
-        p=self.pos()
-        dx=self._target.x()-p.x();dy=self._target.y()-p.y()
-        if abs(dx)+abs(dy)<max(18,self.size_px//3):
+        if self._dragging or not self.isVisible():
+            return
+        p = self.pos()
+        dx = self._target.x() - p.x()
+        dy = self._target.y() - p.y()
+        distance = (dx*dx + dy*dy) ** 0.5
+
+        if distance <= 2:
+            self.move(self._target)
             self._choose_target()
             return
-        self.move(
-            p.x()+max(-8,min(8,int(dx*0.035))),
-            p.y()+max(-8,min(8,int(dy*0.035))),
-        )
+
+        # Constant non-zero movement prevents integer rounding from freezing
+        # the pet near a waypoint. Reaching one waypoint immediately creates
+        # another, so flight never enters a permanent idle state.
+        step = min(distance, max(3.0, min(12.0, distance * 0.075)))
+        move_x = int(round(dx / distance * step))
+        move_y = int(round(dy / distance * step))
+        if move_x == 0 and dx:
+            move_x = 1 if dx > 0 else -1
+        if move_y == 0 and dy:
+            move_y = 1 if dy > 0 else -1
+        self.move(p.x() + move_x, p.y() + move_y)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self._dragging = True
+            self._motion.stop()
+            self._drag_offset = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
+            self.setCursor(Qt.ClosedHandCursor)
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if self._dragging and (event.buttons() & Qt.LeftButton):
+            self.move(event.globalPosition().toPoint() - self._drag_offset)
+            event.accept()
+            return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.LeftButton and self._dragging:
+            self._dragging = False
+            self.setCursor(Qt.OpenHandCursor)
+            self._choose_target()
+            if self.isVisible():
+                self._motion.start()
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
