@@ -2392,11 +2392,15 @@ def run_selftest(ctl, out_dir):
               f"js={ctl.phoenix.page.diagnostics[-5:]}")
         phoenix_render_info = []
         ctl.phoenix.view.page().runJavaScript(
-            "window.__phoenixInspect ? window.__phoenixInspect() : null",
+            "window.__phoenixInspect ? window.__phoenixInspect() : 'inspect-unavailable'",
             lambda value: phoenix_render_info.append(value),
         )
-        pump(500)
-        render_info = phoenix_render_info[-1] if phoenix_render_info else None
+        pump(800)
+        raw_render_info = phoenix_render_info[-1] if phoenix_render_info else None
+        try:
+            render_info = json.loads(raw_render_info) if isinstance(raw_render_info, str) else raw_render_info
+        except (TypeError, ValueError):
+            render_info = None
         visible_pixels = render_info.get('visiblePixels', 0) if isinstance(render_info, dict) else 0
         render_calls = render_info.get('renderCalls', 0) if isinstance(render_info, dict) else 0
         check('Phượng thực sự được vẽ trong khung hình',
