@@ -1770,7 +1770,8 @@ class CantaloupeWindow(QMainWindow):
         self.dragon_button.setObjectName('dragonButton')
         self.dragon_button.setCursor(Qt.PointingHandCursor)
         self.dragon_button.setToolTip('Gọi / tắt Kim Long trên màn hình Windows')
-        self.dragon_button.clicked.connect(ctl.toggle_dragon)
+        # QPushButton.clicked phát tín hiệu bool; bỏ qua bool để toggle_dragon tự đảo trạng thái.
+        self.dragon_button.clicked.connect(lambda: ctl.toggle_dragon())
         top.addWidget(self.dragon_button)
         self.dragon_size_button = QPushButton('SIZE')
         self.dragon_size_button.setObjectName('dragonSizeButton')
@@ -2390,15 +2391,18 @@ def run_selftest(ctl, out_dir):
         check('Kích thước rồng không vượt quá 500 px', ctl.dragon_pet.dragon_size == 500)
         ctl.set_dragon_size(161)
         check('Điều chỉnh Kim Long chính xác từng 1 px', ctl.dragon_pet.dragon_size == 161)
-        ctl.toggle_dragon(True)
-        pump(120)
-        check('Kim Long bật thành cửa sổ trong suốt luôn nổi',
+        # Kiểm tra qua chính nút UI (không gọi thẳng controller), bắt lỗi bool từ clicked signal.
+        ctl.toggle_dragon(False)
+        ctl.window.dragon_button.click()
+        pump(250)
+        check('Bấm nút gọi rồng làm Kim Long thực sự xuất hiện',
               ctl.dragon_pet.isVisible()
               and bool(ctl.dragon_pet.windowFlags() & Qt.WindowStaysOnTopHint)
               and ctl.dragon_pet.testAttribute(Qt.WA_TranslucentBackground))
         ctl.dragon_pet.grab().save(str(out / 'golden_dragon.png'))
-        ctl.toggle_dragon(False)
-        check('Nút gọi/tắt có thể ẩn Kim Long độc lập', not ctl.dragon_pet.isVisible())
+        ctl.window.dragon_button.click()
+        pump(80)
+        check('Bấm nút lần hai ẩn Kim Long', not ctl.dragon_pet.isVisible())
         ctl.set_dragon_size(160)
         check('Kích thước có thể khôi phục về mặc định', ctl.dragon_pet.dragon_size == 160)
         check('GIF dưa lưới 16 hoạt động được nạp', ctl.cat_movie is not None and ctl.cat_movie.isValid()
