@@ -14,7 +14,7 @@ message_assignment = next(node for node in ast.parse(s).body
                           if isinstance(node, ast.Assign)
                           and any(isinstance(target, ast.Name) and target.id == 'MESSAGES'
                                   for target in node.targets))
-assert len(message_assignment.value.elts) >= 50
+assert len(message_assignment.value.elts) >= 300
 assert 'self.msg_timer.start(30 * 1000)' in s
 assert 'ctl.window.msg_timer.interval() == 30000' in s
 # Validate known Vietnam lunar New Year dates by extracting only pure conversion functions.
@@ -26,4 +26,4 @@ exec(compile(ast.Module(body=body,type_ignores=[]),'lunar_subset','exec'),ns)
 assert ns['solar_to_lunar'](17,2,2026)[:3] == (1,1,2026), ns['solar_to_lunar'](17,2,2026)
 assert ns['solar_to_lunar'](29,1,2025)[:3] == (1,1,2025), ns['solar_to_lunar'](29,1,2025)
 assert ns['solar_to_lunar'](10,2,2024)[:3] == (1,1,2024), ns['solar_to_lunar'](10,2,2024)
-print('PASS: syntax, daily notes, calendar marks, 50+ mascot messages, 30-second rotation, lunar New Year conversion')
+print('PASS: syntax, daily notes, calendar marks, 300+ mascot messages, 30-second rotation, lunar New Year conversion')
