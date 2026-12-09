@@ -802,9 +802,28 @@ def weather_chibi_pixmap(icon, size=64):
 
 
 def set_weather_chibi(label, icon, size=64):
-    pix = weather_chibi_pixmap(icon, size)
+    """Hiển thị ảnh PNG thời tiết đã đóng gói; giữ SVG làm phương án dự phòng."""
+    asset_by_icon = {
+        '☀️': 'sunny.png',
+        '🌤️': 'partly_cloudy.png',
+        '☁️': 'cloudy.png',
+        '🌫️': 'frog.png',
+        '🌦️': 'rain.png',
+        '🌧️': 'rain.png',
+        '❄️': 'cloudy.png',
+        '⛈️': 'storm.png',
+        '❓': 'cloudy.png',
+    }
+    asset_name = asset_by_icon.get(icon, 'partly_cloudy.png')
+    pix = QPixmap(str(resource_path('assets') / asset_name))
     if not pix.isNull():
-        label.setPixmap(pix)
+        label.setText('')
+        label.setAlignment(Qt.AlignCenter)
+        label.setPixmap(pix.scaled(size, size, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        return
+    fallback = weather_chibi_pixmap(icon, size)
+    if not fallback.isNull():
+        label.setPixmap(fallback)
     else:
         label.setText(icon)
 
