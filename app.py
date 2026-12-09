@@ -8,6 +8,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QTimer, QDate, QObject, Signal, QLocale, QPoint, QSize
 from PySide6.QtGui import QFont, QAction, QIcon, QPixmap, QMovie, QGuiApplication, QColor, QShortcut, QKeySequence, QPainter, QPen, QTextCharFormat, QBrush
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
+from golden_dragon import GoldenDragonPet, DragonSizeDialog
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QLabel, QPushButton, QFrame, QVBoxLayout, QHBoxLayout,
     QGridLayout, QProgressBar, QTextEdit, QLineEdit, QListWidget, QListWidgetItem, QCalendarWidget,
@@ -594,6 +595,7 @@ DEFAULT_DATA = {
     'daily_tasks': {},
     'weekly_done': {},
     'dashboard_image': '',
+    'dragon_pet': {'size': 160, 'enabled': False},
 }
 
 
@@ -640,6 +642,16 @@ class Store(QObject):
                 data['weekly_done'] = {str(k): bool(v) for k, v in raw['weekly_done'].items()}
             if isinstance(raw.get('dashboard_image'), str):
                 data['dashboard_image'] = raw['dashboard_image']
+            if isinstance(raw.get('dragon_pet'), dict):
+                pet = raw['dragon_pet']
+                try:
+                    pet_size = int(pet.get('size', 160))
+                except (TypeError, ValueError):
+                    pet_size = 160
+                data['dragon_pet'] = {
+                    'size': max(10, min(500, pet_size)),
+                    'enabled': bool(pet.get('enabled', False)),
+                }
             return data
         except Exception as e:
             log(f'Không đọc được data.json: {e}')
@@ -1754,6 +1766,18 @@ class CantaloupeWindow(QMainWindow):
         self.today_label.setToolTip('Bấm để mở lịch và chọn ngày làm việc')
         self.today_label.clicked.connect(self.go_to_today)
         top.addWidget(self.today_label)
+        self.dragon_button = QPushButton('🐉')
+        self.dragon_button.setObjectName('dragonButton')
+        self.dragon_button.setCursor(Qt.PointingHandCursor)
+        self.dragon_button.setToolTip('Gọi / tắt Kim Long trên màn hình Windows')
+        self.dragon_button.clicked.connect(ctl.toggle_dragon)
+        top.addWidget(self.dragon_button)
+        self.dragon_size_button = QPushButton('SIZE')
+        self.dragon_size_button.setObjectName('dragonSizeButton')
+        self.dragon_size_button.setCursor(Qt.PointingHandCursor)
+        self.dragon_size_button.setToolTip('Điều chỉnh kích thước Kim Long: 10–500 px')
+        self.dragon_size_button.clicked.connect(ctl.open_dragon_size_dialog)
+        top.addWidget(self.dragon_size_button)
         self.widgets_button = QPushButton('◈  Widget Desktop')
         self.widgets_button.setObjectName('softButton')
         self.widgets_button.clicked.connect(ctl.toggle_all_widgets)
@@ -2008,6 +2032,8 @@ class Controller(QObject):
         self.store = Store()
         self.metrics = Metrics()
         self.weather = WeatherService(self.store)
+        dragon_settings = self.store.data.get('dragon_pet', {})
+        self.dragon_pet = GoldenDragonPet(dragon_settings.get('size', 160))
         self.cat = QPixmap(str(resource_path('assets/cantaloupe.png')))
         self.cat_movie = None
         # GIF được đóng gói cùng thư mục assets; giải mã vào AppData để QMovie đọc ổn định cả khi chạy EXE.
@@ -2049,6 +2075,8 @@ class Controller(QObject):
         if not (hidden_start and self.tray is not None):
             self.show_dashboard()
         self.sync_ui()
+        if bool(dragon_settings.get('enabled', False)):
+            QTimer.singleShot(350, lambda: self.toggle_dragon(True))
 
     # --- cập nhật định kỳ
     def tick(self):
@@ -2154,6 +2182,51 @@ class Controller(QObject):
         else:
             self.show_all_widgets()
 
+    # --- Kim Long desktop pet
+    def toggle_dragon(self, enabled=None):
+        if enabled is None:
+            enabled = not self.dragon_pet.isVisible()
+        enabled = bool(enabled)
+        if enabled:
+            anchor = None
+            if self.window.isVisible():
+                anchor = self.window.dragon_button.mapToGlobal(self.window.dragon_button.rect().center())
+            self.dragon_pet.show_from(anchor)
+        else:
+            self.dragon_pet.hide()
+        settings = self.store.data.setdefault('dragon_pet', {})
+        settings.update(size=self.dragon_pet.dragon_size, enabled=enabled)
+        self.store.queue_save()
+        self.sync_dragon_controls()
+
+    def set_dragon_size(self, value):
+        value = max(10, min(500, int(value)))
+        self.dragon_pet.set_dragon_size(value)
+        settings = self.store.data.setdefault('dragon_pet', {})
+        settings['size'] = value
+        self.store.queue_save()
+        self.sync_dragon_controls()
+
+    def open_dragon_size_dialog(self):
+        previous = self.dragon_pet.dragon_size
+        dialog = DragonSizeDialog(previous, self.window, on_change=self.set_dragon_size)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            self.set_dragon_size(previous)
+
+    def sync_dragon_controls(self):
+        if not hasattr(self, 'window'):
+            return
+        enabled = self.dragon_pet.isVisible()
+        self.window.dragon_button.setText('🐉 ON' if enabled else '🐉')
+        self.window.dragon_button.setToolTip(
+            'Tắt Kim Long trên màn hình Windows' if enabled
+            else 'Gọi Kim Long xuất hiện trên màn hình Windows'
+        )
+        self.window.dragon_size_button.setText(f'SIZE · {self.dragon_pet.dragon_size}')
+        self.window.dragon_size_button.setToolTip(
+            f'Kích thước hiện tại: {self.dragon_pet.dragon_size} × {self.dragon_pet.dragon_size} px · phạm vi 10–500 px'
+        )
+
     # --- Khay hệ thống
     def _build_tray(self):
         if not QSystemTrayIcon.isSystemTrayAvailable():
@@ -2212,6 +2285,7 @@ class Controller(QObject):
     def sync_ui(self):
         any_visible = any(w.isVisible() for w in self.widgets.values())
         self.window.widgets_button.setText('◈  Ẩn Widget' if any_visible else '◈  Widget Desktop')
+        self.sync_dragon_controls()
         auto = autostart_enabled()
         self.window.autostart_box.setChecked(auto)
         if self.tray is not None:
@@ -2221,6 +2295,8 @@ class Controller(QObject):
 
     def quit_cantaloupe(self):
         self.quitting = True
+        self.dragon_pet.hide()
+        self.dragon_pet.close()
         self.store.flush()
         if self.tray is not None:
             self.tray.hide()
@@ -2237,6 +2313,10 @@ QLabel#brand { color: #315b35; font-size: 25px; font-weight: 800; letter-spacing
 QLabel#eyebrow { color: #8ba77d; font-size: 10px; font-weight: 700; letter-spacing: 2px; padding-top: 8px; }
 QPushButton#topDate { background: #dcebcf; color: #476b42; border-radius: 12px; padding: 9px 15px; font-weight: 700; }
 QPushButton#topDate:hover { background: #cfe3bd; }
+QPushButton#dragonButton { background: #f3dfaa; color: #8c5c12; border: 1px solid #e6c979; border-radius: 12px; padding: 8px 11px; font-size: 15px; font-weight: 800; }
+QPushButton#dragonButton:hover { background: #f8e9bf; }
+QPushButton#dragonSizeButton { background: #fff2cf; color: #8c641c; border: 1px solid #ead7a6; border-radius: 12px; padding: 8px 11px; font-size: 11px; font-weight: 800; }
+QPushButton#dragonSizeButton:hover { background: #f8e5b5; }
 QLabel#cardTitle { color: #476d40; font-size: 13px; font-weight: 800; letter-spacing: 1px; }
 QLabel#muted { color: #8b9d7e; font-size: 11px; }
 QLabel#clock { color: #315d35; font-size: 66px; font-weight: 800; letter-spacing: 1px; }
@@ -2295,6 +2375,20 @@ def run_selftest(ctl, out_dir):
         ctl.show_dashboard()
         pump(1500)
         info = ctl.metrics.latest
+        check('Kim Long có kích thước mặc định 160 px và giới hạn 10–500 px',
+              ctl.dragon_pet.dragon_size == 160)
+        ctl.set_dragon_size(161)
+        check('Điều chỉnh Kim Long chính xác từng 1 px', ctl.dragon_pet.dragon_size == 161)
+        ctl.toggle_dragon(True)
+        pump(120)
+        check('Kim Long bật thành cửa sổ trong suốt luôn nổi',
+              ctl.dragon_pet.isVisible()
+              and bool(ctl.dragon_pet.windowFlags() & Qt.WindowStaysOnTopHint)
+              and ctl.dragon_pet.testAttribute(Qt.WA_TranslucentBackground))
+        ctl.toggle_dragon(False)
+        check('Nút gọi/tắt có thể ẩn Kim Long độc lập', not ctl.dragon_pet.isVisible())
+        ctl.set_dragon_size(160)
+        check('Kích thước có thể khôi phục về mặc định', ctl.dragon_pet.dragon_size == 160)
         check('GIF dưa lưới 16 hoạt động được nạp', ctl.cat_movie is not None and ctl.cat_movie.isValid()
               and ctl.cat_movie.frameCount() == 16)
         check('Góc nhỏ có ít nhất 300 lời nhắn đa dạng và tự đổi mỗi 30 giây',
