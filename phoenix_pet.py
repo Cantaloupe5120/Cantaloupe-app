@@ -244,9 +244,6 @@ window.__phoenixStatus = "loading-three";
         // just before the body completes its turn, without replacing its rig.
         if (neckBones.length) {
           const headLead = Math.max(-0.16, Math.min(0.16, turnAmount * 0.16));
-          const headTurn = new THREE.Quaternion().setFromAxisAngle(
-            new THREE.Vector3(0, 0, 1), headLead
-          );
           neckBones.forEach((bone, index) => {
             const influence = index === neckBones.length - 1 ? 1.0 : 0.55;
             bone.quaternion.multiply(
@@ -256,8 +253,7 @@ window.__phoenixStatus = "loading-three";
             );
           });
         }
-        // Gentle banking while changing direction.
-        pivot.rotation.x = Math.max(-0.10, Math.min(0.10, -turnAmount * 0.045));
+        // Keep the model upright: do not roll around its longitudinal X axis.
       }
       renderer.render(scene,camera);
     }
