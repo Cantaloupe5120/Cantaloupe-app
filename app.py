@@ -27,13 +27,70 @@ RUN_KEY = r'Software\Microsoft\Windows\CurrentVersion\Run'
 RUN_NAME = 'CantaloupeApp'
 WEEKDAYS = ['Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy', 'Chủ Nhật']
 WIDGET_WIDTH = 300
+# Lời nhắn được trộn từ nhiều sắc thái: ấm áp, chữa lành, vui nhộn và nhắc chăm sóc bản thân.
 MESSAGES = [
-    'Cậu làm việc chăm chỉ lắm! Nghỉ giải lao một chút nhé ☕',
-    'Nhớ uống nước nha 💧 Cantaloupe đang cổ vũ cậu đó!',
-    'Hít thở thật sâu. Hôm nay mình lại làm tốt nhé! 🌿',
-    'Đứng dậy vươn vai một chút nào ~',
-    'Xong một việc nhỏ rồi thì tick vào danh sách thôi! ✅',
-    'Chậm một chút cũng không sao đâu.',
+    'Chúc cậu một ngày thật dịu dàng, mọi việc đều thuận lợi nhé! 🌷',
+    'Cậu không cần phải giỏi mọi thứ ngay hôm nay. Cứ tiến từng chút thôi. 🌱',
+    'Nhớ uống một ngụm nước nha, chiếc cây nhỏ cũng cần được tưới mà! 💧',
+    'Não đang loading à? Nghỉ mắt một lát rồi mình chiến tiếp nhé. 😴',
+    'Nếu hôm nay hơi khó, mình đi chậm lại chứ không cần bỏ cuộc đâu.',
+    'Chúc cậu gặp toàn chuyện dễ thương, kể cả lúc mở email. 🍀',
+    'Đứng lên vươn vai nào! Cột sống không phải đồ trang trí đâu nha. 🧍',
+    'Cậu đã cố gắng nhiều rồi. Nhớ công nhận bản thân một chút nhé. 💚',
+    'Deadline có thể đợi 2 phút, đôi chân thì cần được duỗi ngay!',
+    'Hôm nay không cần hoàn hảo, chỉ cần hoàn thành từng việc nhỏ.',
+    'Nhắc nhẹ: uống nước, thở đều và đừng quên ăn đúng bữa nhé. 🍵',
+    'Nếu cuộc đời đưa cậu quả chanh, nhớ kiểm tra xem có muối không. 🍋',
+    'Cậu là phiên bản giới hạn, không phải máy photocopy của ai cả.',
+    'Một việc xong là một chiến thắng. Tích ô và tự thưởng nụ cười nhé! ✅',
+    'Đừng so hành trình của mình với tốc độ internet nhà người ta. 🌿',
+    'Hôm nay cậu xứng đáng được đối xử tử tế, nhất là bởi chính mình.',
+    'Mắt nhìn màn hình lâu rồi đó. Nhìn xa 20 giây nào! 👀',
+    'Cantaloupe xin thông báo: cậu đang làm tốt hơn cậu nghĩ đó!',
+    'Không cần ôm cả thế giới. Trước mắt ôm cái gối cũng được. 🧸',
+    'Chúc cậu có một ngày ít drama, nhiều trà ngon và wifi mạnh. 📶',
+    'Mệt thì nghỉ một chút nhé. Nghỉ ngơi cũng là một phần của tiến độ.',
+    'Cậu không chậm đâu, cậu đang đi theo nhịp của riêng mình.',
+    'Bụng réo là thông báo hệ thống: đã đến giờ nạp năng lượng! 🍚',
+    'Nếu hôm nay chưa làm được nhiều, cũng đừng tự mắng mình nhé.',
+    'Cậu ơi, vai đang gồng kìa. Thả lỏng nào, không phải đang gánh team đâu!',
+    'Mỗi lần hoàn thành một việc, cậu lại gần mục tiêu hơn một chút.',
+    'Chúc mọi cuộc họp hôm nay đều ngắn hơn dự kiến. Amen. 🙏',
+    'Hít vào bình yên, thở ra áp lực. Mình làm từng việc một nhé.',
+    'Đừng quên chớp mắt. Mắt không có chế độ tự bảo dưỡng đâu nha.',
+    'Cậu không cần trả lời mọi thứ ngay lập tức. Bình tĩnh cũng là kỹ năng.',
+    'Nếu thấy rối, hãy chọn một việc nhỏ nhất và bắt đầu từ đó.',
+    'Cantaloupe đã kiểm tra: cậu cần một nụ cười và có thể là một chiếc bánh. 🍰',
+    'Hôm nay hãy tử tế với bản thân như cách cậu tử tế với người khác nhé.',
+    'Đừng để một ngày tệ khiến cậu nghĩ mình có một cuộc đời tệ.',
+    'Nhắc cậu lưu lại công việc đang làm. Máy tính cũng cần được nghỉ! 💻',
+    'Một chút tiến bộ mỗi ngày vẫn là tiến bộ. Cứ tiếp tục nhé.',
+    'Cậu không phải robot. Ăn, uống, nghỉ và đi vệ sinh đúng giờ nha!',
+    'Chúc cậu đủ kiên nhẫn với việc khó và đủ hài hước với việc dở khóc dở cười.',
+    'Có thể hôm nay chưa rực rỡ, nhưng cậu vẫn đang lớn lên âm thầm. 🌻',
+    'Đừng quên hít thở. Đây là tính năng miễn phí nhưng cực kỳ quan trọng.',
+    'Nếu task list dài quá, chia nhỏ nó ra. Đừng đánh boss cuối ngay level 1!',
+    'Cậu đã đi được một quãng rồi. Nhìn lại để thấy mình đáng nể thế nào.',
+    'Nhớ nghỉ giải lao nhé. Cà phê không thay thế được giấc ngủ đâu. ☕',
+    'Chúc cậu hôm nay gặp người dễ thương và tránh được lỗi không rõ nguyên nhân.',
+    'Không sao nếu phải bắt đầu lại. Cậu vẫn mang theo kinh nghiệm mà.',
+    'Vai thả lỏng, hàm thả lỏng, trán cũng đừng nhăn nữa nha. 🌼',
+    'Cậu không cần làm hài lòng tất cả mọi người. Bản thân cậu cũng quan trọng.',
+    'Thông báo khẩn: dưa lưới đề nghị cậu đứng dậy đi lại 1 phút! 🍈',
+    'Một ngày bình thường yên ổn đôi khi đã là một món quà rất lớn.',
+    'Đừng quên lưu file. Nỗi đau mất file không nằm trong KPI hôm nay.',
+    'Cứ làm tốt phần việc trước mắt, phần còn lại mình tính tiếp nhé.',
+    'Chúc cậu có đủ năng lượng cho việc cần làm và đủ thời gian cho điều mình thích.',
+    'Hôm nay cậu đã cố gắng. Thế là có lý do để tự hào rồi.',
+    'Nếu đầu óc đang như nồi lẩu thập cẩm, tạm dừng và gỡ từng việc nhé.',
+    'Cậu không cần chạy đua. Đây là cuộc đời, không phải cuộc thi chạy deadline.',
+    'Nhớ uống nước trước khi biến thành cây nho khô văn phòng nha! 💧',
+    'Có những ngày chỉ cần không bỏ cuộc đã là rất can đảm.',
+    'Chúc cậu ngủ ngon tối nay, nên nhớ đừng mang deadline lên giường.',
+    'Cantaloupe gửi cậu một cái ôm tinh thần phiên bản dưa lưới. 🤗',
+    'Tích xong một việc thì nghỉ vài nhịp. Thành quả cần được ăn mừng!',
+    'Mọi chuyện rồi sẽ có cách. Còn bây giờ, mình xử lý từng bước nhé.',
+    'Cậu là người đồng hành với mình lâu nhất, nhớ chăm sóc chính mình nha. 💚',
 ]
 
 
@@ -1428,7 +1485,7 @@ class CantaloupeWindow(QMainWindow):
 
         self.msg_timer = QTimer(self)
         self.msg_timer.timeout.connect(self.next_message)
-        self.msg_timer.start(40 * 1000)
+        self.msg_timer.start(30 * 1000)
         self.on_weather(ctl.weather.latest)
         self.on_metrics(ctl.metrics.latest)
         self.tick()
@@ -1839,6 +1896,9 @@ def run_selftest(ctl, out_dir):
         info = ctl.metrics.latest
         check('GIF dưa lưới 16 hoạt động được nạp', ctl.cat_movie is not None and ctl.cat_movie.isValid()
               and ctl.cat_movie.frameCount() == 16)
+        check('Góc nhỏ có ít nhất 50 lời nhắn đa dạng và tự đổi mỗi 30 giây',
+              len(MESSAGES) >= 50 and win.msg_timer.interval() == 30000,
+              f"messages={len(MESSAGES)}, interval={win.msg_timer.interval()}ms")
         win = ctl.window
         check('Khung ảnh cá nhân hóa hiển thị trên Dashboard', hasattr(win, 'dashboard_image_panel'))
         check('Lịch vẽ sticker theo đúng QDate, không tính theo hàng/cột',
