@@ -15,6 +15,8 @@ from PySide6.QtWidgets import (
     QGraphicsDropShadowEffect, QDialog, QFileDialog, QStyledItemDelegate, QTableView, QSlider,
 )
 
+from phoenix_pet import PhoenixPet
+
 try:
     import psutil
 except ImportError:  # pragma: no cover
@@ -2021,6 +2023,9 @@ class Controller(QObject):
         self.tray = None
         self.server = server
         self.store = Store()
+        self.phoenix_size = max(10, min(500, int(self.store.data.get('phoenix_size', 160))))
+        self.phoenix = PhoenixPet(resource_path('Phượng bay 3D/phoenix_bird.glb'), self.phoenix_size)
+        self.phoenix_enabled = False
         self.metrics = Metrics()
         self.weather = WeatherService(self.store)
         self.cat = QPixmap(str(resource_path('assets/cantaloupe.png')))
@@ -2064,6 +2069,24 @@ class Controller(QObject):
         if not (hidden_start and self.tray is not None):
             self.show_dashboard()
         self.sync_ui()
+
+    def toggle_phoenix(self):
+        if self.phoenix_enabled:
+            self.phoenix.stop_flying()
+            self.phoenix_enabled = False
+            self.window.phoenix_button.setText('🔥  Gọi phượng')
+        else:
+            self.phoenix.start_flying()
+            self.phoenix_enabled = True
+            self.window.phoenix_button.setText('✕  Tắt phượng')
+
+    def set_phoenix_size(self, value):
+        self.phoenix_size = max(10, min(500, int(value)))
+        self.phoenix.set_size(self.phoenix_size)
+        self.store.data['phoenix_size'] = self.phoenix_size
+        self.store.queue_save()
+        if hasattr(self.window, 'phoenix_size_label'):
+            self.window.phoenix_size_label.setText(str(self.phoenix_size) + 'px')
 
     # --- cập nhật định kỳ
     def tick(self):
@@ -2239,6 +2262,7 @@ class Controller(QObject):
         self.store.flush()
         if self.tray is not None:
             self.tray.hide()
+        self.phoenix.stop_flying()
         QApplication.quit()
 
 
