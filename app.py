@@ -1398,38 +1398,45 @@ class NoteCalendarWidget(QCalendarWidget):
 
     @staticmethod
     def _paint_task_melon(painter, x, y, size, done):
-        """Dưa xanh nguyên quả; dưa vàng bổ đôi nhìn từ mặt cắt."""
+        """Sticker dưa lưới mini: quả xanh nguyên vẹn hoặc miếng dưa vàng đã bổ."""
         if size <= 0:
             return
         painter.save()
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        # Bóng đổ và thân quả hơi bầu dục để dễ nhận ra là dưa lưới.
+        shadow = QColor(42, 76, 43, 55)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(shadow)
+        painter.drawEllipse(x + 1, y + size - 2, max(2, size - 1), 3)
         if done:
-            # Vỏ xanh và phần ruột vàng của miếng dưa đã bổ.
-            painter.setPen(QColor('#286b38'))
-            painter.setBrush(QColor('#4d963f'))
-            painter.drawEllipse(x, y, size, size)
+            painter.setPen(QPen(QColor('#397b38'), max(1, size // 10)))
+            painter.setBrush(QColor('#559b45'))
+            painter.drawEllipse(x, y + 1, size, max(4, size - 1))
             inset = max(1, size // 5)
             painter.setPen(Qt.NoPen)
-            painter.setBrush(QColor('#f3c84b'))
-            painter.drawEllipse(x + inset, y + inset,
-                                max(1, size - 2 * inset), max(1, size - 2 * inset))
-            if size >= 6:
-                painter.setBrush(QColor('#9a672c'))
-                dot = max(1, size // 7)
-                painter.drawEllipse(x + size // 2 - dot, y + size // 2 - dot,
-                                    dot * 2, dot * 2)
+            painter.setBrush(QColor('#f5cc52'))
+            painter.drawEllipse(x + inset, y + 2, max(2, size - 2 * inset), max(3, size - 3))
+            if size >= 9:
+                painter.setBrush(QColor('#8b542c'))
+                dot = max(1, size // 10)
+                for dx in (-2, 0, 2):
+                    painter.drawEllipse(x + size // 2 + dx - dot, y + size // 2,
+                                        dot * 2, dot * 2)
         else:
-            # Quả nguyên màu xanh, có vài đường gân lưới đặc trưng.
-            painter.setPen(QColor('#286b38'))
-            painter.setBrush(QColor('#75b94c'))
-            painter.drawEllipse(x, y, size, size)
-            if size >= 6:
-                painter.setPen(QColor('#d7e9a6'))
-                painter.drawLine(x + size // 3, y + 1,
-                                 x + size // 3, y + size - 2)
-                painter.drawLine(x + 2 * size // 3, y + 1,
-                                 x + 2 * size // 3, y + size - 2)
-                painter.drawLine(x + 1, y + size // 2,
-                                 x + size - 2, y + size // 2)
+            painter.setPen(QPen(QColor('#34753d'), max(1, size // 11)))
+            painter.setBrush(QColor('#8bc85b'))
+            painter.drawEllipse(x, y + 1, size, max(4, size - 1))
+            # Lưới vân dưa và một chấm sáng nhỏ.
+            if size >= 8:
+                painter.setPen(QPen(QColor('#e4f1b9'), max(1, size // 12)))
+                painter.drawLine(x + size // 3, y + 3, x + size // 3, y + size - 2)
+                painter.drawLine(x + 2 * size // 3, y + 3, x + 2 * size // 3, y + size - 2)
+                painter.drawLine(x + 2, y + size // 2, x + size - 2, y + size // 2)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QColor('#4b8a42'))
+            painter.drawEllipse(x + size // 2 - 1, y, max(2, size // 4), max(2, size // 5))
+            painter.setBrush(QColor(255, 255, 255, 150))
+            painter.drawEllipse(x + max(2, size // 5), y + max(3, size // 4), 2, 2)
         painter.restore()
 
     def paintCell(self, painter, rect, date):
