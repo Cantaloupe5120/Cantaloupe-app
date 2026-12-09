@@ -16,7 +16,7 @@ message_assignment = next(node for node in ast.parse(s).body
                                   for target in node.targets))
 assert len(message_assignment.value.elts) >= 50
 assert 'self.msg_timer.start(30 * 1000)' in s
-assert 'win.msg_timer.interval() == 30000' in s
+assert 'ctl.window.msg_timer.interval() == 30000' in s
 # Validate known Vietnam lunar New Year dates by extracting only pure conversion functions.
 mod=ast.parse(s)
 keep={'_int_floor','_jd_from_date','_new_moon','_sun_longitude','_new_moon_day','_sun_longitude_sector','_lunar_month_11','_leap_month_offset','solar_to_lunar','lunar_date'}
