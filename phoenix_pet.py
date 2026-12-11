@@ -421,6 +421,8 @@ window.__phoenixStatus = "loading-three";
         self.show()
         self.raise_()
         self._last_step = time.monotonic()
+        self._turn_accel = 0.0
+        self._speed_accel = 0.0
         self._choose_target()
         if not self._motion.isActive():
             self._motion.start()
@@ -429,6 +431,9 @@ window.__phoenixStatus = "loading-three";
     def stop_flying(self):
         self._motion.stop()
         self._speed = 0.0
+        self._turn_rate = 0.0
+        self._turn_accel = 0.0
+        self._speed_accel = 0.0
         self.hide()
 
     def _choose_target(self):
