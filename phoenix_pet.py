@@ -18,6 +18,20 @@ from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWebEngineCore import QWebEngineSettings, QWebEnginePage
 
 
+def _spring_damper(value, velocity, target, tau, dt):
+    """Critically damped spring step adapted from the App-4 flight controller."""
+    tau = max(0.001, float(tau))
+    dt = max(0.0, float(dt))
+    omega = 2.0 / tau
+    x = omega * dt
+    decay = 1.0 / (1.0 + x + 0.48 * x * x + 0.235 * x * x * x)
+    offset = value - target
+    motion = (velocity + omega * offset) * dt
+    velocity = (velocity - omega * motion) * decay
+    value = target + (offset + motion) * decay
+    return value, velocity
+
+
 class _PhoenixPage(QWebEnginePage):
     """Keep Chromium/JavaScript failures visible in the app diagnostic log."""
 
@@ -72,7 +86,9 @@ class PhoenixPet(QWidget):
         # rather than moving the window by independent pixel jumps.
         self._heading = 0.0
         self._turn_rate = 0.0
+        self._turn_accel = 0.0
         self._speed = 0.0
+        self._speed_accel = 0.0
         self._last_step = time.monotonic()
         self._dragging = False
         self._drag_offset = QPoint()
@@ -136,7 +152,7 @@ window.__phoenixStatus = "loading-three";
     pivot.rotation.order = "ZXY";
     scene.add(pivot);
     const clock = new THREE.Clock();
-    const st = {om:0, omS:0, roll:0, head:0, hroll:0, t:0};
+    const st = {om:{v:0,vel:0}, roll:{v:0,vel:0}, head:{v:0,vel:0}, hroll:{v:0,vel:0}, t:0};
     let desiredHeading = 0;
     let currentHeading = 0;
     let desiredFacing = 1;
@@ -144,12 +160,23 @@ window.__phoenixStatus = "loading-three";
     const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
     const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
     const ease = (dt, tau) => 1 - Math.exp(-dt / tau);
+    // App-4 critically damped spring: smooth acceleration without overshoot.
+    function sd(state, target, tau, dt) {
+      const w = 2 / tau;
+      const x = w * dt;
+      const decay = 1 / (1 + x + .48*x*x + .235*x*x*x);
+      const c = state.v - target;
+      const motion = (state.vel + w*c) * dt;
+      state.vel = (state.vel - w*motion) * decay;
+      state.v = target + (c + motion) * decay;
+      return state.v;
+    }
     const byNum = (re, lo, hi) => Object.keys(bones)
       .filter(name => { const m=name.match(re); return m && +m[1]>=lo && +m[1]<=hi; })
       .sort((a,b) => +a.match(re)[1] - +b.match(re)[1])
       .map(name => bones[name]);
     function mkChain(list, gain, tau) {
-      if (list.length) chains.push({b:list, g:gain, tau, s:list.map(()=>0)});
+      if (list.length) chains.push({b:list, g:gain, tau, s:list.map(()=>({v:0,vel:0}))});
     }
 
     // Nhận vector chuyển động thực trên desktop. Khi bay sang trái, lật
@@ -299,37 +326,36 @@ window.__phoenixStatus = "loading-three";
         // Nội suy góc theo đường ngắn nhất và giới hạn gia tốc quay.
         const angleDelta = wrap(desiredHeading - currentHeading);
         const desiredOmega = clamp(angleDelta * 1.8, -1.6, 1.6);
-        st.omS += (desiredOmega - st.omS) * ease(dt, .45);
-        st.om = st.omS;
-        currentHeading += st.om * dt;
-        if (Math.abs(angleDelta) < .002 && Math.abs(st.om) < .01) {
+        sd(st.om, desiredOmega, .55, dt);
+        currentHeading += st.om.v * dt;
+        if (Math.abs(angleDelta) < .002 && Math.abs(st.om.v) < .01) {
           currentHeading = desiredHeading;
-          st.om = st.omS = 0;
+          st.om.v = st.om.vel = 0;
         }
 
         // Nghiêng thân theo tốc độ cua; biên độ nhỏ để không thể lộn/ngửa bụng.
-        const rollTarget = -Math.atan(st.om / 5) * 1.2;
-        st.roll += (rollTarget - st.roll) * ease(dt, .30);
-        pivot.rotation.set(st.roll, 0, currentHeading);
+        const rollTarget = -Math.atan(st.om.v / 5) * 1.2;
+        sd(st.roll, rollTarget, .30, dt);
+        pivot.rotation.set(st.roll.v, 0, currentHeading);
         pivot.scale.x = desiredFacing;
 
         // Đầu/cổ đón hướng trước thân một nhịp, sau đó tự cân bằng.
         const headTarget = clamp(angleDelta, -1, 1) * .75;
-        st.head += (headTarget - st.head) * ease(dt, .14);
-        st.hroll += (-st.roll * .55 - st.hroll) * ease(dt, .15);
+        sd(st.head, headTarget, .14, dt);
+        sd(st.hroll, -st.roll.v * .55, .15, dt);
         const deltas = new Map();
         const neckWeights = [.20,.25,.25,.30];
         bones.neck.forEach((bone, i) => {
-          deltas.set(bone, dq(st.head * neckWeights[i], st.hroll * neckWeights[i]));
+          deltas.set(bone, dq(st.head.v * neckWeights[i], st.hroll.v * neckWeights[i]));
         });
 
-        // Mỗi đốt đuôi/lông nhận tín hiệu trễ hơn đốt phía trước.
+        // Mỗi đốt đuôi/lông nhận tín hiệu trễ bằng lò xo giảm chấn.
         chains.forEach((chain, k) => {
-          const drive = -st.om * chain.g + Math.sin(st.t * 2.6 + k) * .012;
+          const drive = -st.om.v * chain.g + Math.sin(st.t * 2.6 + k) * .012;
           chain.b.forEach((bone, i) => {
-            const previous = i ? chain.s[i-1] : drive;
-            chain.s[i] += (previous - chain.s[i]) * ease(dt, chain.tau);
-            deltas.set(bone, dq(chain.s[i], 0));
+            const previous = i ? chain.s[i-1].v : drive;
+            sd(chain.s[i], previous, chain.tau, dt);
+            deltas.set(bone, dq(chain.s[i].v, 0));
           });
         });
         applyDeltas(deltas);
@@ -469,14 +495,16 @@ window.__phoenixStatus = "loading-three";
             math.cos(desired_heading - self._heading),
         )
         desired_turn_rate = max(-1.6, min(1.6, heading_error * 2.1))
-        turn_alpha = 1.0 - math.exp(-dt / 0.34)
-        self._turn_rate += (desired_turn_rate - self._turn_rate) * turn_alpha
+        self._turn_rate, self._turn_accel = _spring_damper(
+            self._turn_rate, self._turn_accel, desired_turn_rate, 0.55, dt
+        )
         self._heading += self._turn_rate * dt
 
         # Giữ tốc độ nền ổn định, giảm nhẹ khi sắp tới waypoint.
         speed_target = 235.0 * max(0.62, min(1.0, distance / max(240.0, self.size_px * 1.8)))
-        speed_alpha = 1.0 - math.exp(-dt / 0.42)
-        self._speed += (speed_target - self._speed) * speed_alpha
+        self._speed, self._speed_accel = _spring_damper(
+            self._speed, self._speed_accel, speed_target, 0.42, dt
+        )
 
         vx = math.cos(self._heading) * self._speed
         vy = math.sin(self._heading) * self._speed
@@ -517,6 +545,7 @@ window.__phoenixStatus = "loading-three";
             if delta.x() or delta.y():
                 self._heading = math.atan2(delta.y(), delta.x())
                 self._turn_rate = 0.0
+                self._turn_accel = 0.0
                 self._sync_flight_heading(delta.x(), delta.y())
             event.accept()
             return
