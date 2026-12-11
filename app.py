@@ -2,6 +2,17 @@
 """Cantaloupe App 3.0 - Matcha Edition (Windows 10/11)."""
 import sys, os, json, copy, time, random, threading, traceback, tempfile, math, base64
 import urllib.request, urllib.parse, shutil
+
+# GitHub Actions runners expose only Microsoft's Basic Render Driver, which
+# Chromium blocklists for WebGL. Use ANGLE SwiftShader in CI so the real
+# Three.js/GLB integration test can render headlessly. Keep native GPU
+# acceleration untouched on normal user machines.
+if os.environ.get('GITHUB_ACTIONS', '').lower() == 'true':
+    os.environ.setdefault(
+        'QTWEBENGINE_CHROMIUM_FLAGS',
+        '--enable-webgl --ignore-gpu-blocklist --use-angle=swiftshader '
+        '--enable-unsafe-swiftshader'
+    )
 from datetime import datetime
 from pathlib import Path
 
@@ -12,8 +23,10 @@ from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QLabel, QPushButton, QFrame, QVBoxLayout, QHBoxLayout,
     QGridLayout, QProgressBar, QTextEdit, QLineEdit, QListWidget, QListWidgetItem, QCalendarWidget,
     QMessageBox, QInputDialog, QSizePolicy, QSystemTrayIcon, QMenu, QScrollArea, QCheckBox,
-    QGraphicsDropShadowEffect, QDialog, QFileDialog, QStyledItemDelegate, QTableView,
+    QGraphicsDropShadowEffect, QDialog, QFileDialog, QStyledItemDelegate, QTableView, QSlider,
 )
+
+from phoenix_pet import PhoenixPet
 
 try:
     import psutil
@@ -594,6 +607,7 @@ DEFAULT_DATA = {
     'daily_tasks': {},
     'weekly_done': {},
     'dashboard_image': '',
+    'phoenix_size': 160,
 }
 
 
@@ -640,6 +654,8 @@ class Store(QObject):
                 data['weekly_done'] = {str(k): bool(v) for k, v in raw['weekly_done'].items()}
             if isinstance(raw.get('dashboard_image'), str):
                 data['dashboard_image'] = raw['dashboard_image']
+            if isinstance(raw.get('phoenix_size'), (int, float)):
+                data['phoenix_size'] = max(10, min(500, int(raw['phoenix_size'])))
             return data
         except Exception as e:
             log(f'Không đọc được data.json: {e}')
@@ -1765,6 +1781,44 @@ class CantaloupeWindow(QMainWindow):
         top.addWidget(hide_btn)
         outer.addLayout(top)
 
+        # Thanh điều khiển phượng đặt thành một hàng riêng, luôn nhìn thấy;
+        # không bị đẩy khỏi mép cửa sổ khi Dashboard chạy ở độ phân giải hẹp.
+        phoenix_bar = QHBoxLayout()
+        phoenix_bar.setContentsMargins(2, 0, 2, 0)
+        phoenix_bar.setSpacing(9)
+        phoenix_title = QLabel('🔥 PHƯỢNG 3D')
+        phoenix_title.setObjectName('cardTitle')
+        phoenix_bar.addWidget(phoenix_title)
+        self.phoenix_button = QPushButton('Gọi phượng')
+        self.phoenix_button.setObjectName('primaryButton')
+        self.phoenix_button.setMinimumWidth(112)
+        self.phoenix_button.setToolTip('Gọi phượng bay / tắt phượng')
+        self.phoenix_button.clicked.connect(ctl.toggle_phoenix)
+        phoenix_bar.addWidget(self.phoenix_button)
+        phoenix_bar.addWidget(QLabel('Kích thước'))
+        self.phoenix_size = QSlider(Qt.Horizontal)
+        self.phoenix_size.setRange(10, 500)
+        self.phoenix_size.setSingleStep(1)
+        self.phoenix_size.setPageStep(10)
+        self.phoenix_size.setMinimumWidth(180)
+        self.phoenix_size.setMaximumWidth(260)
+        self.phoenix_size.setToolTip('Kích thước phượng: 10–500 px · bước 1 px')
+        self.phoenix_size.setValue(ctl.phoenix_size)
+        self.phoenix_size.valueChanged.connect(ctl.set_phoenix_size)
+        phoenix_bar.addWidget(self.phoenix_size, 1)
+        self.phoenix_size_label = QLabel(f'{ctl.phoenix_size} px')
+        self.phoenix_size_label.setObjectName('muted')
+        self.phoenix_size_label.setMinimumWidth(55)
+        phoenix_bar.addWidget(self.phoenix_size_label)
+        phoenix_bar.addStretch(1)
+        outer.addLayout(phoenix_bar)
+        hide_btn = QPushButton('Ẩn Dashboard')
+        hide_btn.setObjectName('softButton')
+        hide_btn.setToolTip('Ẩn Dashboard, các widget vẫn chạy')
+        hide_btn.clicked.connect(ctl.hide_dashboard)
+        top.addWidget(hide_btn)
+        outer.addLayout(top)
+
         hero = QHBoxLayout()
         hero.setSpacing(10 if compact else 14)
         hero_height = (max(112, min(142, int(scr.height() * 0.18))) if compact
@@ -2006,6 +2060,9 @@ class Controller(QObject):
         self.tray = None
         self.server = server
         self.store = Store()
+        self.phoenix_size = max(10, min(500, int(self.store.data.get('phoenix_size', 160))))
+        self.phoenix = PhoenixPet(resource_path('Phượng bay 3D/phoenix_bird.glb'), self.phoenix_size)
+        self.phoenix_enabled = False
         self.metrics = Metrics()
         self.weather = WeatherService(self.store)
         self.cat = QPixmap(str(resource_path('assets/cantaloupe.png')))
@@ -2049,6 +2106,24 @@ class Controller(QObject):
         if not (hidden_start and self.tray is not None):
             self.show_dashboard()
         self.sync_ui()
+
+    def toggle_phoenix(self):
+        if self.phoenix_enabled:
+            self.phoenix.stop_flying()
+            self.phoenix_enabled = False
+            self.window.phoenix_button.setText('🔥  Gọi phượng')
+        else:
+            self.phoenix.start_flying()
+            self.phoenix_enabled = True
+            self.window.phoenix_button.setText('✕  Tắt phượng')
+
+    def set_phoenix_size(self, value):
+        self.phoenix_size = max(10, min(500, int(value)))
+        self.phoenix.set_size(self.phoenix_size)
+        self.store.data['phoenix_size'] = self.phoenix_size
+        self.store.queue_save()
+        if hasattr(self.window, 'phoenix_size_label'):
+            self.window.phoenix_size_label.setText(str(self.phoenix_size) + 'px')
 
     # --- cập nhật định kỳ
     def tick(self):
@@ -2224,6 +2299,7 @@ class Controller(QObject):
         self.store.flush()
         if self.tray is not None:
             self.tray.hide()
+        self.phoenix.stop_flying()
         QApplication.quit()
 
 
@@ -2294,6 +2370,45 @@ def run_selftest(ctl, out_dir):
     try:
         ctl.show_dashboard()
         pump(1500)
+
+        # Pet-specific integration test: actually open the transparent WebEngine
+        # window, allow CDN + GLB parsing to finish, and verify JS reports a loaded model.
+        phoenix_path_ok = ctl.phoenix.model_path.is_file()
+        check('File GLB phượng tồn tại trong bản đóng gói', phoenix_path_ok,
+              str(ctl.phoenix.model_path))
+        ctl.phoenix.start_flying()
+        pump(10000)
+        phoenix_status = []
+        ctl.phoenix.view.page().runJavaScript(
+            "window.__phoenixStatus || 'viewer-script-not-started'",
+            lambda value: phoenix_status.append(value),
+        )
+        pump(800)
+        final_phoenix_status = phoenix_status[-1] if phoenix_status else ctl.phoenix.render_status
+        check('Cửa sổ phượng 3D được hiển thị', ctl.phoenix.isVisible())
+        check('Three.js nạp và parse được mô hình GLB',
+              final_phoenix_status == 'loaded',
+              f"status={final_phoenix_status!r}; error={ctl.phoenix.load_error!r}; "
+              f"js={ctl.phoenix.page.diagnostics[-5:]}")
+        phoenix_render_info = []
+        ctl.phoenix.view.page().runJavaScript(
+            "window.__phoenixInspect ? window.__phoenixInspect() : 'inspect-unavailable'",
+            lambda value: phoenix_render_info.append(value),
+        )
+        pump(800)
+        raw_render_info = phoenix_render_info[-1] if phoenix_render_info else None
+        try:
+            render_info = json.loads(raw_render_info) if isinstance(raw_render_info, str) else raw_render_info
+        except (TypeError, ValueError):
+            render_info = None
+        visible_pixels = render_info.get('visiblePixels', 0) if isinstance(render_info, dict) else 0
+        render_calls = render_info.get('renderCalls', 0) if isinstance(render_info, dict) else 0
+        check('Phượng thực sự được vẽ trong khung hình',
+              isinstance(render_info, dict) and visible_pixels > 100 and render_calls > 0,
+              f"render={render_info!r}")
+        if ctl.phoenix.isVisible():
+            ctl.phoenix.grab().save(str(out / 'phoenix_pet.png'))
+        ctl.phoenix.stop_flying()
         info = ctl.metrics.latest
         check('GIF dưa lưới 16 hoạt động được nạp', ctl.cat_movie is not None and ctl.cat_movie.isValid()
               and ctl.cat_movie.frameCount() == 16)
@@ -2450,6 +2565,8 @@ def main():
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('Cantaloupe.App.Matcha')
         except Exception:
             pass
+    # Qt WebEngine/OpenGL must share contexts from before QApplication exists.
+    QApplication.setAttribute(Qt.AA_ShareOpenGLContexts)
     app = QApplication(argv)
     app.setApplicationName(APP_NAME)
     app.setQuitOnLastWindowClosed(False)
