@@ -17,6 +17,7 @@ on:
       - feature/phoenix-desktop-pet
       - feature/phoenix-natural-heading
       - feature/phoenix-app3-flight-controller
+      - feature/phoenix-app4-flight-controller
 
 permissions:
   contents: read
