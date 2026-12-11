@@ -152,6 +152,79 @@ window.__phoenixStatus = "loading-three";
     pivot.rotation.order = "ZXY";
     scene.add(pivot);
     const clock = new THREE.Clock();
+
+    // Hạt bụi phép thuật đa sắc: pool cố định để không tạo/rò rỉ hàng nghìn object.
+    const particleCount = 260;
+    const particlePositions = new Float32Array(particleCount * 3);
+    const particleColors = new Float32Array(particleCount * 3);
+    const particleSizes = new Float32Array(particleCount);
+    const particleAlphas = new Float32Array(particleCount);
+    const particleVelocity = Array.from({length:particleCount},()=>new THREE.Vector3());
+    const particleLife = new Float32Array(particleCount);
+    const particleMaxLife = new Float32Array(particleCount);
+    let particleCursor = 0, emitCarry = 0;
+    const particleGeometry = new THREE.BufferGeometry();
+    particleGeometry.setAttribute("position",new THREE.BufferAttribute(particlePositions,3).setUsage(THREE.DynamicDrawUsage));
+    particleGeometry.setAttribute("pColor",new THREE.BufferAttribute(particleColors,3).setUsage(THREE.DynamicDrawUsage));
+    particleGeometry.setAttribute("pSize",new THREE.BufferAttribute(particleSizes,1).setUsage(THREE.DynamicDrawUsage));
+    particleGeometry.setAttribute("pAlpha",new THREE.BufferAttribute(particleAlphas,1).setUsage(THREE.DynamicDrawUsage));
+    const particleMaterial = new THREE.ShaderMaterial({
+      transparent:true, depthWrite:false, blending:THREE.AdditiveBlending,
+      vertexShader:`attribute vec3 pColor; attribute float pSize; attribute float pAlpha;
+        varying vec3 vColor; varying float vAlpha;
+        void main(){ vColor=pColor; vAlpha=pAlpha;
+          vec4 mv=modelViewMatrix*vec4(position,1.0);
+          gl_PointSize=clamp(pSize*(150.0/max(1.0,-mv.z)),1.0,15.0);
+          gl_Position=projectionMatrix*mv; }`,
+      fragmentShader:`varying vec3 vColor; varying float vAlpha;
+        void main(){ vec2 q=gl_PointCoord-vec2(0.5); float r=length(q);
+          if(r>0.5) discard;
+          float glow=exp(-r*r*24.0)*(1.0-smoothstep(0.25,0.5,r));
+          gl_FragColor=vec4(vColor, vAlpha*glow); }`
+    });
+    const particleSystem = new THREE.Points(particleGeometry,particleMaterial);
+    particleSystem.frustumCulled=false; scene.add(particleSystem);
+    const magicPalette = [
+      new THREE.Color(0xffd34e), new THREE.Color(0xff7a32),
+      new THREE.Color(0xff3f68), new THREE.Color(0x9b6bff),
+      new THREE.Color(0x42d9ff), new THREE.Color(0x8dffcf),
+      new THREE.Color(0xfff4d6)
+    ];
+    function emitMagicParticle(){
+      if(!bird) return;
+      const i=particleCursor++ % particleCount;
+      const p=pivot.localToWorld(new THREE.Vector3(-0.88+(Math.random()-.5)*.22,
+        (Math.random()-.5)*.42, (Math.random()-.5)*.30));
+      particlePositions[i*3]=p.x; particlePositions[i*3+1]=p.y; particlePositions[i*3+2]=p.z;
+      const c=magicPalette[Math.floor(Math.random()*magicPalette.length)];
+      particleColors[i*3]=c.r; particleColors[i*3+1]=c.g; particleColors[i*3+2]=c.b;
+      particleSizes[i]=2.0+Math.random()*3.8; particleAlphas[i]=.9;
+      particleLife[i]=particleMaxLife[i]=1.0+Math.random()*1.5;
+      particleVelocity[i].set(-.12-Math.random()*.38, -.28-Math.random()*.62,
+        (Math.random()-.5)*.55);
+    }
+    function updateMagicParticles(dt){
+      if(bird){
+        emitCarry+=dt*34;
+        const n=Math.floor(emitCarry); emitCarry-=n;
+        for(let k=0;k<n;k++) emitMagicParticle();
+      }
+      for(let i=0;i<particleCount;i++){
+        if(particleLife[i]<=0) continue;
+        particleLife[i]-=dt;
+        const v=particleVelocity[i];
+        v.y-=.18*dt; v.x+=(Math.random()-.5)*.10*dt;
+        particlePositions[i*3]+=v.x*dt;
+        particlePositions[i*3+1]+=v.y*dt;
+        particlePositions[i*3+2]+=v.z*dt;
+        const t=Math.max(0,particleLife[i]/particleMaxLife[i]);
+        particleAlphas[i]=Math.min(1,t*2.2)*.82;
+        particleSizes[i]=(2.0+Math.random()*0.4)*(0.55+0.45*t);
+      }
+      particleGeometry.attributes.position.needsUpdate=true;
+      particleGeometry.attributes.pAlpha.needsUpdate=true;
+      particleGeometry.attributes.pSize.needsUpdate=true;
+    }
     const st = {om:{v:0,vel:0}, roll:{v:0,vel:0}, head:{v:0,vel:0}, hroll:{v:0,vel:0}, t:0};
     let desiredHeading = 0;
     let currentHeading = 0;
@@ -360,6 +433,7 @@ window.__phoenixStatus = "loading-three";
         });
         applyDeltas(deltas);
       }
+      updateMagicParticles(dt);
       renderer.render(scene,camera);
     }
     frame();
