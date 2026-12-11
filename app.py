@@ -1812,12 +1812,7 @@ class CantaloupeWindow(QMainWindow):
         phoenix_bar.addWidget(self.phoenix_size_label)
         phoenix_bar.addStretch(1)
         outer.addLayout(phoenix_bar)
-        hide_btn = QPushButton('Ẩn Dashboard')
-        hide_btn.setObjectName('softButton')
-        hide_btn.setToolTip('Ẩn Dashboard, các widget vẫn chạy')
-        hide_btn.clicked.connect(ctl.hide_dashboard)
-        top.addWidget(hide_btn)
-        outer.addLayout(top)
+
 
         hero = QHBoxLayout()
         hero.setSpacing(10 if compact else 14)
