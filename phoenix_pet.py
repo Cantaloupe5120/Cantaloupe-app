@@ -158,6 +158,7 @@ window.__phoenixStatus = "loading-three";
     const particlePositions = new Float32Array(particleCount * 3);
     const particleColors = new Float32Array(particleCount * 3);
     const particleSizes = new Float32Array(particleCount);
+    const particleBaseSizes = new Float32Array(particleCount);
     const particleAlphas = new Float32Array(particleCount);
     const particleVelocity = Array.from({length:particleCount},()=>new THREE.Vector3());
     const particleLife = new Float32Array(particleCount);
@@ -198,9 +199,9 @@ window.__phoenixStatus = "loading-three";
       particlePositions[i*3]=p.x; particlePositions[i*3+1]=p.y; particlePositions[i*3+2]=p.z;
       const c=magicPalette[Math.floor(Math.random()*magicPalette.length)];
       particleColors[i*3]=c.r; particleColors[i*3+1]=c.g; particleColors[i*3+2]=c.b;
-      particleSizes[i]=2.0+Math.random()*3.8; particleAlphas[i]=.9;
+      particleBaseSizes[i]=2.0+Math.random()*3.8; particleSizes[i]=particleBaseSizes[i]; particleAlphas[i]=.9;
       particleLife[i]=particleMaxLife[i]=1.0+Math.random()*1.5;
-      particleVelocity[i].set(-.12-Math.random()*.38, -.28-Math.random()*.62,
+      particleVelocity[i].set((- .12-Math.random()*.38)*pivot.scale.x, -.28-Math.random()*.62,
         (Math.random()-.5)*.55);
     }
     function updateMagicParticles(dt){
