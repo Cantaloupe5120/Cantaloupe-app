@@ -1,6 +1,6 @@
 
 name: Cantaloupe App - Windows Build
-# Rebuild after phoenix upright-orientation fix
+# Rebuild after App-4 critically damped flight-controller integration
 
 on:
   workflow_dispatch:
