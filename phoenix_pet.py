@@ -211,9 +211,9 @@ window.__phoenixStatus = "loading-three";
       });
       bones.neck = ["b_Neck_0_03", "b_Neck_1_04", "b_Neck_2_05", "b_Head_06"]
         .map(name => bones[name]).filter(Boolean);
-      mkChain(byNum(/^B_Tail_(\\d+)_/, 0, 5), .13, .22);
+      mkChain(byNum(/^B_Tail_(\d+)_/, 0, 5), .13, .22);
       [[22,27],[28,33],[34,38],[39,43]].forEach((range, i) => {
-        mkChain(byNum(/^B_Hair_(\\d+)_/, range[0], range[1]), .07, .20 + i*.03);
+        mkChain(byNum(/^B_Hair_(\d+)_/, range[0], range[1]), .07, .20 + i*.03);
       });
       // 1) Normalize the GLB itself first (not the flight pivot).
       const targetSize = 2.0;
